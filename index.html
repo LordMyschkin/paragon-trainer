@@ -17,8 +17,9 @@
       <p id="status">Bereit zur Verbindung</p>
       <div class="actions"><button id="connect">Laufband verbinden</button><button id="disconnect" class="secondary" disabled>Trennen</button></div>
       <p id="capabilities" class="muted">Steuerfunktionen werden nach der Verbindung geprüft.</p>
-      <p class="muted">Version 6 · App-Code direkt geladen</p>
+      <p class="muted">Version 7 · Fehleranzeige</p>
       <p id="diagnostic" class="muted">JavaScript noch nicht gestartet.</p>
+      <p id="script-error" role="alert" hidden style="color:#fff;background:#9b2736;padding:14px;border-radius:10px;font-weight:bold"></p>
     </section>
     <section class="metrics" aria-label="Laufbanddaten">
       <div><span>Tempo</span><strong id="speed">—</strong><small>km/h</small></div>
@@ -54,6 +55,7 @@
   <script>
     (function () {
       var line = document.getElementById('diagnostic');
+      var errorLine = document.getElementById('script-error');
       var clicks = 0;
       function bluetoothState() {
         try { return typeof navigator.bluetooth; }
@@ -66,16 +68,22 @@
       line.textContent = 'JavaScript aktiv · navigator.bluetooth: ' + bluetoothState();
       document.addEventListener('DOMContentLoaded', function () {
         line.textContent = 'JavaScript aktiv · navigator.bluetooth: ' + bluetoothState() + scriptState();
+        if (document.getElementById('program').options.length === 0 && errorLine.hidden) {
+          errorLine.textContent = 'App-Code wurde nicht gestartet. Ursache noch nicht gemeldet.';
+          errorLine.hidden = false;
+        }
       });
       document.getElementById('connect').addEventListener('click', function () {
         clicks += 1;
         line.textContent = 'Tippen erkannt (' + clicks + ') · navigator.bluetooth: ' + bluetoothState() + scriptState();
       });
       window.addEventListener('error', function (event) {
-        line.textContent = 'JavaScript-Fehler: ' + event.message;
+        errorLine.textContent = 'JavaScript-Fehler: ' + event.message + ' (Zeile ' + event.lineno + ')';
+        errorLine.hidden = false;
       });
       window.addEventListener('unhandledrejection', function (event) {
-        line.textContent = 'Bluetooth-Fehler: ' + (event.reason && event.reason.message || event.reason);
+        errorLine.textContent = 'JavaScript-Versprechen fehlgeschlagen: ' + (event.reason && event.reason.message || event.reason);
+        errorLine.hidden = false;
       });
     }());
   </script>
