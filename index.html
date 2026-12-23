@@ -17,7 +17,7 @@
       <p id="status">Bereit zur Verbindung</p>
       <div class="actions"><button id="connect">Laufband verbinden</button><button id="disconnect" class="secondary" disabled>Trennen</button></div>
       <p id="capabilities" class="muted">Steuerfunktionen werden nach der Verbindung geprüft.</p>
-      <p class="muted">Version 8 · kompatibler App-Code</p>
+      <p class="muted">Version 9 · Start über Bluetooth</p>
       <p id="diagnostic" class="muted">JavaScript noch nicht gestartet.</p>
       <p id="script-error" role="alert" hidden style="color:#fff;background:#9b2736;padding:14px;border-radius:10px;font-weight:bold"></p>
     </section>
@@ -35,7 +35,7 @@
     </section>
     <section class="card">
       <h2>Training</h2>
-      <p id="training">Laufband zuerst mit seiner Starttaste langsam starten.</p>
+      <p id="training">Sicherheitsschlüssel befestigen und vor dem Start auf die seitlichen Trittflächen stellen.</p>
       <div id="remaining" class="remaining">—</div>
       <div class="actions"><button id="start" disabled>Programm starten</button><button id="stop" class="danger" disabled>Programm beenden und Band stoppen</button></div>
       <p class="muted">Während des Programms Bluefy geöffnet und den Bildschirm aktiv lassen. Stopptaste und Sicherheitsschlüssel am Laufband griffbereit halten.</p>
@@ -181,7 +181,13 @@ var device = null,
 var commandChain = Promise.resolve(),
   pending = null;
 var runGeneration = 0,
-  phaseApplying = false;
+  phaseApplying = false,
+  stopping = false;
+var delay = function delay(ms) {
+  return new Promise(function (resolve) {
+    return setTimeout(resolve, ms);
+  });
+};
 function status(value) {
   $("status").textContent = value;
 }
@@ -251,10 +257,10 @@ function renderControls() {
   var needsDistance = (_selectedProgram2 = selectedProgram()) === null || _selectedProgram2 === void 0 || (_selectedProgram2 = _selectedProgram2.phases) === null || _selectedProgram2 === void 0 ? void 0 : _selectedProgram2.some(function (p) {
     return p.kind === "distance";
   });
-  $("start").disabled = !!active || !connected || !hasControl || !supports.speed || !supports.incline || !fresh || reading.speed <= 0.1 || needsDistance && (reading.distance == null || Date.now() - lastDistance >= 5000);
+  $("start").disabled = !!active || stopping || !connected || !hasControl || !supports.speed || !supports.incline || !fresh || reading.speed == null || needsDistance && (reading.distance == null || Date.now() - lastDistance >= 5000);
   $("stop").disabled = !active;
   if (!active) {
-    $("training").textContent = "Laufband zuerst mit seiner Starttaste langsam starten.";
+    $("training").textContent = "Sicherheitsschlüssel befestigen und vor dem Start auf die seitlichen Trittflächen stellen.";
     $("remaining").textContent = "—";
   }
 }
@@ -527,32 +533,51 @@ function applyPhase(_x3, _x4) {
 }
 function _applyPhase() {
   _applyPhase = _asyncToGenerator(_regenerator().m(function _callee4(phase, generation) {
-    var n;
+    var _reading$speed, n, current, next, raw;
     return _regenerator().w(function (_context4) {
       while (1) switch (_context4.p = _context4.n) {
         case 0:
           phaseApplying = true;
           _context4.p = 1;
+          n = Math.round(phase.incline * 10);
           _context4.n = 2;
-          return command([2, Math.round(phase.speed * 100) & 255, Math.round(phase.speed * 100) >> 8 & 255]);
+          return command([3, n & 255, n >> 8 & 255]);
         case 2:
+          current = Math.max(bounds.speed[0], (_reading$speed = reading.speed) !== null && _reading$speed !== void 0 ? _reading$speed : bounds.speed[0]);
+        case 3:
+          if (!(Math.abs(current - phase.speed) > 0.05)) {
+            _context4.n = 7;
+            break;
+          }
           if (!(generation !== runGeneration || !active)) {
-            _context4.n = 3;
+            _context4.n = 4;
             break;
           }
           return _context4.a(2);
-        case 3:
-          n = Math.round(phase.incline * 10);
-          _context4.n = 4;
-          return command([3, n & 255, n >> 8 & 255]);
         case 4:
-          _context4.p = 4;
-          phaseApplying = false;
-          return _context4.f(4);
+          next = current + Math.sign(phase.speed - current) * Math.min(1, Math.abs(phase.speed - current));
+          raw = Math.round(next * 100);
+          _context4.n = 5;
+          return command([2, raw & 255, raw >> 8 & 255]);
         case 5:
+          current = next;
+          if (!(Math.abs(current - phase.speed) > 0.05)) {
+            _context4.n = 6;
+            break;
+          }
+          _context4.n = 6;
+          return delay(2000);
+        case 6:
+          _context4.n = 3;
+          break;
+        case 7:
+          _context4.p = 7;
+          phaseApplying = false;
+          return _context4.f(7);
+        case 8:
           return _context4.a(2);
       }
-    }, _callee4, null, [[1,, 4, 5]]);
+    }, _callee4, null, [[1,, 7, 8]]);
   }));
   return _applyPhase.apply(this, arguments);
 }
@@ -561,7 +586,7 @@ function start() {
 }
 function _start() {
   _start = _asyncToGenerator(_regenerator().m(function _callee5() {
-    var p, _t5;
+    var p, generation, _reading$speed3, low, until, _reading$speed2, _t5;
     return _regenerator().w(function (_context5) {
       while (1) switch (_context5.p = _context5.n) {
         case 0:
@@ -580,75 +605,165 @@ function _start() {
           return _context5.a(2);
         case 2:
           runGeneration++;
+          generation = runGeneration;
           active = {
             program: structuredClone(p),
             index: 0,
-            started: Date.now(),
-            distance: reading.distance
+            started: null,
+            distance: null,
+            state: "countdown",
+            countdownUntil: Date.now() + 3000
           };
           renderControls();
           renderPrograms();
           message("");
           _context5.p = 3;
           _context5.n = 4;
-          return applyPhase(active.program.phases[0], runGeneration);
+          return delay(3000);
         case 4:
-          _context5.n = 6;
-          break;
+          if (!(generation !== runGeneration || !active)) {
+            _context5.n = 5;
+            break;
+          }
+          return _context5.a(2);
         case 5:
-          _context5.p = 5;
-          _t5 = _context5.v;
-          fail(_t5);
+          active.state = "starting";
+          if (!(reading.speed <= 0.1)) {
+            _context5.n = 13;
+            break;
+          }
+          low = Math.round(bounds.speed[0] * 100);
+          _context5.n = 6;
+          return command([2, low & 255, low >> 8 & 255]);
         case 6:
+          if (!(generation !== runGeneration || !active)) {
+            _context5.n = 7;
+            break;
+          }
+          return _context5.a(2);
+        case 7:
+          _context5.n = 8;
+          return command([7]);
+        case 8:
+          until = Date.now() + 10000;
+        case 9:
+          if (!(((_reading$speed2 = reading.speed) !== null && _reading$speed2 !== void 0 ? _reading$speed2 : 0) <= 0.1 && Date.now() < until)) {
+            _context5.n = 12;
+            break;
+          }
+          if (!(generation !== runGeneration || !active)) {
+            _context5.n = 10;
+            break;
+          }
+          return _context5.a(2);
+        case 10:
+          _context5.n = 11;
+          return delay(250);
+        case 11:
+          _context5.n = 9;
+          break;
+        case 12:
+          if (!(((_reading$speed3 = reading.speed) !== null && _reading$speed3 !== void 0 ? _reading$speed3 : 0) <= 0.1)) {
+            _context5.n = 13;
+            break;
+          }
+          throw Error("Band meldet nach FTMS-Start keine Bewegung.");
+        case 13:
+          if (!(generation !== runGeneration || !active)) {
+            _context5.n = 14;
+            break;
+          }
+          return _context5.a(2);
+        case 14:
+          active.state = "ramping";
+          _context5.n = 15;
+          return applyPhase(active.program.phases[0], generation);
+        case 15:
+          if (!(generation !== runGeneration || !active)) {
+            _context5.n = 16;
+            break;
+          }
+          return _context5.a(2);
+        case 16:
+          active.started = Date.now();
+          active.distance = reading.distance;
+          active.state = "running";
+          _context5.n = 19;
+          break;
+        case 17:
+          _context5.p = 17;
+          _t5 = _context5.v;
+          if (!(generation !== runGeneration)) {
+            _context5.n = 18;
+            break;
+          }
+          return _context5.a(2);
+        case 18:
+          _context5.n = 19;
+          return stop("Start nicht abgeschlossen: ".concat(_t5.message, " Bitte Laufband direkt pr\xFCfen."));
+        case 19:
           return _context5.a(2);
       }
-    }, _callee5, null, [[3, 5]]);
+    }, _callee5, null, [[3, 17]]);
   }));
   return _start.apply(this, arguments);
 }
 function fail(e) {
-  runGeneration++;
-  active = null;
-  phaseApplying = false;
-  renderControls();
-  renderPrograms();
-  message("Steuerbefehl fehlgeschlagen: ".concat(e.message, " Bitte Laufband direkt stoppen und pr\xFCfen."));
+  if (active) void stop("Steuerbefehl fehlgeschlagen: ".concat(e.message, " Bitte Laufband direkt pr\xFCfen."));else message("Steuerbefehl fehlgeschlagen: ".concat(e.message, " Bitte Laufband direkt stoppen und pr\xFCfen."));
 }
 function stop(_x5) {
   return _stop.apply(this, arguments);
 }
 function _stop() {
   _stop = _asyncToGenerator(_regenerator().m(function _callee6(note) {
-    var _t6;
+    var wasCountdown, _t6;
     return _regenerator().w(function (_context6) {
       while (1) switch (_context6.p = _context6.n) {
         case 0:
+          wasCountdown = (active === null || active === void 0 ? void 0 : active.state) === "countdown";
           runGeneration++;
           active = null;
+          stopping = true;
           renderControls();
           renderPrograms();
-          if (!(!control || !(server !== null && server !== void 0 && server.connected))) {
+          if (!wasCountdown) {
             _context6.n = 1;
             break;
           }
-          message("Keine Bluetooth-Verbindung. Bitte Laufband direkt stoppen.");
+          stopping = false;
+          message("Start abgebrochen.");
+          renderControls();
           return _context6.a(2);
         case 1:
-          _context6.p = 1;
-          _context6.n = 2;
-          return command([8, 1]);
+          if (!(!control || !(server !== null && server !== void 0 && server.connected))) {
+            _context6.n = 2;
+            break;
+          }
+          stopping = false;
+          message("Keine Bluetooth-Verbindung. Bitte Laufband direkt stoppen.");
+          renderControls();
+          return _context6.a(2);
         case 2:
-          message(note || "Stopp bestätigt. Bitte prüfen, ob das Laufband steht.");
-          _context6.n = 4;
-          break;
+          _context6.p = 2;
+          _context6.n = 3;
+          return command([8, 1]);
         case 3:
-          _context6.p = 3;
-          _t6 = _context6.v;
-          message("Stopp nicht best\xE4tigt: ".concat(_t6.message, " Bitte Stopptaste am Laufband verwenden."));
+          message(note || "Stopp bestätigt. Bitte prüfen, ob das Laufband steht.");
+          _context6.n = 5;
+          break;
         case 4:
+          _context6.p = 4;
+          _t6 = _context6.v;
+          message("".concat(note || "Stopp nicht bestätigt.", " Bluetooth-Stopp fehlgeschlagen: ").concat(_t6.message, " Bitte Stopptaste am Laufband verwenden."));
+        case 5:
+          _context6.p = 5;
+          stopping = false;
+          renderControls();
+          return _context6.f(5);
+        case 6:
           return _context6.a(2);
       }
-    }, _callee6, null, [[1, 3]]);
+    }, _callee6, null, [[2, 4, 5, 6]]);
   }));
   return _stop.apply(this, arguments);
 }
@@ -657,6 +772,29 @@ function tick() {
   if (!active) return;
   if (!(server !== null && server !== void 0 && server.connected) || Date.now() - lastData > 5000) {
     fail(Error("Keine aktuellen Laufbanddaten."));
+    return;
+  }
+  if (active.state === "countdown") {
+    $("training").textContent = "Band startet in …";
+    $("remaining").textContent = String(Math.max(1, Math.ceil((active.countdownUntil - Date.now()) / 1000)));
+    return;
+  }
+  if (active.state === "starting") {
+    $("training").textContent = "Starte Laufband über Bluetooth …";
+    $("remaining").textContent = "—";
+    return;
+  }
+  if (active.state === "ramping") {
+    if (reading.speed <= 0.1) {
+      runGeneration++;
+      active = null;
+      renderControls();
+      renderPrograms();
+      message("Laufband wurde gestoppt. Programm beendet.");
+      return;
+    }
+    $("training").textContent = "Stelle Tempo und Steigung ein …";
+    $("remaining").textContent = "—";
     return;
   }
   if (reading.speed <= 0.1) {
@@ -680,9 +818,14 @@ function tick() {
     return;
   }
   active.index++;
-  active.started = Date.now();
-  active.distance = reading.distance;
-  void applyPhase(active.program.phases[active.index], runGeneration).catch(fail);
+  active.state = "ramping";
+  var generation = runGeneration;
+  void applyPhase(active.program.phases[active.index], generation).then(function () {
+    if (generation !== runGeneration || !active) return;
+    active.started = Date.now();
+    active.distance = reading.distance;
+    active.state = "running";
+  }).catch(fail);
 }
 function phaseRow(p) {
   var row = document.createElement("div");
