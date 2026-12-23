@@ -17,7 +17,7 @@
       <p id="status">Bereit zur Verbindung</p>
       <div class="actions"><button id="connect">Laufband verbinden</button><button id="disconnect" class="secondary" disabled>Trennen</button></div>
       <p id="capabilities" class="muted">Steuerfunktionen werden nach der Verbindung geprüft.</p>
-      <p class="muted">Version 7 · Fehleranzeige</p>
+      <p class="muted">Version 8 · kompatibler App-Code</p>
       <p id="diagnostic" class="muted">JavaScript noch nicht gestartet.</p>
       <p id="script-error" role="alert" hidden style="color:#fff;background:#9b2736;padding:14px;border-radius:10px;font-weight:bold"></p>
     </section>
@@ -90,202 +90,706 @@
   <script>
 "use strict";
 
-const UUID = {service:0x1826, feature:0x2acc, data:0x2acd, speedRange:0x2ad4, inclineRange:0x2ad5, control:0x2ad9};
-const key = "paragon.programs.v1";
-const defaults = [
-  {id:"dauerlauf",name:"Dauerlauf",phases:[{kind:"time",amount:90,speed:9,incline:3}]},
-  {id:"wechsel",name:"3-km-Wechsel",phases:[{kind:"distance",amount:1,speed:9,incline:0},{kind:"distance",amount:1,speed:10,incline:0},{kind:"distance",amount:1,speed:9,incline:2}]}
-];
-const $ = id => document.getElementById(id);
-const format = (n,d=1) => n == null ? "—" : n.toFixed(d).replace(".",",");
-let programs;
-try { const stored=JSON.parse(localStorage.getItem(key)); programs=Array.isArray(stored)&&stored.length?stored:defaults; }
-catch { programs=defaults; }
-let selected=programs[0].id, editing=null, active=null, lastData=0, lastDistance=0;
-let reading={speed:null,incline:null,distance:null};
-let bounds={speed:[0.8,20],incline:[0,15]};
-let device=null, server=null, control=null, dataChar=null, hasControl=false, supports={speed:false,incline:false};
-let commandChain=Promise.resolve(), pending=null;
-let runGeneration=0, phaseApplying=false;
-
-function status(value){ $("status").textContent=value; }
-function message(value){ $("message").textContent=value; $("message").hidden=!value; }
-function save(){ localStorage.setItem(key,JSON.stringify(programs)); }
-function selectedProgram(){ return programs.find(p=>p.id===selected); }
-function renderPrograms(){
-  const menu=$("program"); menu.replaceChildren();
-  for(const p of programs){const o=document.createElement("option");o.value=p.id;o.textContent=p.name;menu.append(o);}
-  if(!selectedProgram()) selected=programs[0]?.id;
-  menu.value=selected||"";
-  const list=$("phases"); list.replaceChildren();
-  for(const phase of selectedProgram()?.phases||[]){
-    const li=document.createElement("li");
-    li.textContent=`${format(phase.amount)} ${phase.kind==="distance"?"km":"min"} · ${format(phase.speed)} km/h · ${format(phase.incline)} %`;
-    list.append(li);
+function _slicedToArray(e, i) { return _iterableToArrayLimit(e, i) || _unsupportedIterableToArray(e, i) || _nonIterableRest(); }
+function _nonIterableRest() { throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); }
+function _iterableToArrayLimit(r, l) { var t = null == r ? null : "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (Array.isArray(r) && (null == t || t === ("undefined" != typeof Symbol && [][Symbol.iterator]) || t === []["@@iterator"])) return r; if (null != t) { var e, n, i, a, o = [], u = !0, f = !1; try { if (i = (t = t.call(r)).next, 0 === l) { if (Object(t) !== t) return; u = !1; } else for (; !(u = (e = i.call(t)).done) && (o.push(e.value), o.length !== l); u = !0); } catch (r) { f = !0, n = r; } finally { try { if (!u && null != (a = t.return) && (a = a.call(t), Object(a) !== a)) return; } finally { if (f) throw n; } } return o; } }
+function _toConsumableArray(t) { var m = _iterableToArray(t); return m === t ? _arrayLikeToArray(t) : m || _unsupportedIterableToArray(t) || _nonIterableSpread(); }
+function _nonIterableSpread() { throw new TypeError("Invalid attempt to spread non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); }
+function _iterableToArray(r) { var e = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (Array.isArray(r) && (null == e || e === ("undefined" != typeof Symbol && [][Symbol.iterator]) || e === []["@@iterator"])) return r; if (null != e) { for (var t, o = [], a = e.call(r); !(t = a.next()).done;) o.push(t.value); return o; } }
+function _regenerator() { var r, e, o = "function" == typeof Symbol ? Symbol : {}, n = o.iterator || "@@iterator", a = o.toStringTag || "@@toStringTag"; function i(o, n, a, i) { var u = n && n.prototype instanceof Generator ? n : Generator, f = Object.create(u.prototype); return _regeneratorDefine2(f, "_invoke", function (t, o, n) { var a, i, u, f = 0, p = n || [], y = !1, G = { p: 0, n: 0, v: r, a: l, f: l.bind(r, 4), d: function d(t, e) { return a = t, i = 0, u = r, G.n = e, c; } }; function l(t, o) { for (i = t, u = o, e = 0; !y && f && !n && e < p.length; e++) { var n, a = p[e], l = G.p, F = a[2]; t > 3 ? (n = F === o) && (u = a[(i = a[4]) ? 5 : (i = 3, 3)], a[4] = a[5] = r) : a[0] <= l && ((n = t < 2 && l < a[1]) ? (i = 0, G.v = o, G.n = a[1]) : l < F && (n = t < 3 || a[0] > o || o > F) && (a[4] = t, a[5] = o, G.n = F, i = 0)); } if (n || t > 1) return c; throw y = !0, o; } return function (n, p, F) { if (f > 1) throw TypeError("Generator is already running"); for (y && 1 === p && l(p, F), i = p, u = F; (e = i < 2 ? r : u) || !y;) { a || (i ? (i > 1 && (G.n = i < 3 ? -1 : u), l(i, u)) : G.v = u); try { if (f = 2, a) { if (i || (n = "next"), e = a[n]) { if (!(e = e.call(a, u))) throw TypeError("iterator result is not an object"); if (!e.done) return e; u = e.value, i < 2 && (i = 0); } else 1 === i && (e = a.return) && e.call(a), i < 2 && (u = TypeError("The iterator does not provide a '" + n + "' method"), i = 1); a = r; } else if ((e = (y = G.n < 0) ? u : t.call(o, G)) !== c) break; } catch (t) { a = r, i = 1, u = t; } finally { f = 1; } } return { value: e, done: y }; }; }(o, a, i), !0), f; } var c = {}; function Generator() {} function GeneratorFunction() {} function GeneratorFunctionPrototype() {} e = Object.getPrototypeOf; var u = [][n] ? e(e([][n]())) : (_regeneratorDefine2(e = {}, n, function () { return this; }), e), f = GeneratorFunctionPrototype.prototype = Generator.prototype = Object.create(u); function p(r) { return Object.setPrototypeOf ? Object.setPrototypeOf(r, GeneratorFunctionPrototype) : (r.__proto__ = GeneratorFunctionPrototype, _regeneratorDefine2(r, a, "GeneratorFunction")), r.prototype = Object.create(f), r; } return GeneratorFunction.prototype = GeneratorFunctionPrototype, _regeneratorDefine2(f, "constructor", GeneratorFunctionPrototype), _regeneratorDefine2(GeneratorFunctionPrototype, "constructor", GeneratorFunction), GeneratorFunction.displayName = "GeneratorFunction", _regeneratorDefine2(GeneratorFunctionPrototype, a, "GeneratorFunction"), _regeneratorDefine2(f), _regeneratorDefine2(f, a, "Generator"), _regeneratorDefine2(f, n, function () { return this; }), _regeneratorDefine2(f, "toString", function () { return "[object Generator]"; }), (_regenerator = function _regenerator() { return { w: i, m: p }; })(); }
+function _regeneratorDefine2(e, r, n, t) { var i = Object.defineProperty; try { i({}, "", {}); } catch (e) { i = 0; } _regeneratorDefine2 = function _regeneratorDefine(e, r, n, t) { function o(r, n) { _regeneratorDefine2(e, r, function (e) { return this._invoke(r, n, e); }); } r ? i ? i(e, r, { value: n, enumerable: !t, configurable: !t, writable: !t }) : e[r] = n : (o("next", 0), o("throw", 1), o("return", 2)); }, _regeneratorDefine2(e, r, n, t); }
+function asyncGeneratorStep(n, t, e, r, o, a, c) { try { var i = n[a](c), u = i.value; } catch (n) { return void e(n); } i.done ? t(u) : Promise.resolve(u).then(r, o); }
+function _asyncToGenerator(n) { return function () { var t = this, e = arguments; return new Promise(function (r, o) { var a = n.apply(t, e); function _next(n) { asyncGeneratorStep(a, r, o, _next, _throw, "next", n); } function _throw(n) { asyncGeneratorStep(a, r, o, _next, _throw, "throw", n); } _next(void 0); }); }; }
+function _createForOfIteratorHelper(e, t) { var _n = "undefined" != typeof Symbol && e[Symbol.iterator] || e["@@iterator"]; if (!_n) { if (Array.isArray(e) || (_n = _unsupportedIterableToArray(e)) || t && e && "number" == typeof e.length) { _n && (e = _n); var o = 0, F = function F() {}; return { s: F, n: function n() { return o >= e.length ? { done: !0 } : { done: !1, value: e[o++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var a, i, u = !0; return { s: function s() { _n = _n.call(e); }, n: function n() { u = !0; var r = _n.next(); return r.done ? { done: !0 } : { value: r.value, done: u = !1 }; }, e: function e(r) { a = !0, i = r; }, f: function f() { try { if (!u) { var r = _n.return; if (null != r && (r = r.call(_n), Object(r) !== r)) throw TypeError("iterator result is not an object"); } } finally { if (a) throw i; } } }; }
+function _unsupportedIterableToArray(t, e) { if (t) { if ("string" == typeof t) return _arrayLikeToArray(t, e); var o = {}.toString.call(t).slice(8, -1); return "Object" === o && t.constructor && (o = t.constructor.name), "Map" === o || "Set" === o ? Array.from(t) : "Arguments" === o || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(o) ? _arrayLikeToArray(t, e) : void 0; } }
+function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
+var UUID = {
+  service: 0x1826,
+  feature: 0x2acc,
+  data: 0x2acd,
+  speedRange: 0x2ad4,
+  inclineRange: 0x2ad5,
+  control: 0x2ad9
+};
+var key = "paragon.programs.v1";
+var defaults = [{
+  id: "dauerlauf",
+  name: "Dauerlauf",
+  phases: [{
+    kind: "time",
+    amount: 90,
+    speed: 9,
+    incline: 3
+  }]
+}, {
+  id: "wechsel",
+  name: "3-km-Wechsel",
+  phases: [{
+    kind: "distance",
+    amount: 1,
+    speed: 9,
+    incline: 0
+  }, {
+    kind: "distance",
+    amount: 1,
+    speed: 10,
+    incline: 0
+  }, {
+    kind: "distance",
+    amount: 1,
+    speed: 9,
+    incline: 2
+  }]
+}];
+var $ = function $(id) {
+  return document.getElementById(id);
+};
+var format = function format(n) {
+  var d = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : 1;
+  return n == null ? "—" : n.toFixed(d).replace(".", ",");
+};
+var programs;
+try {
+  var stored = JSON.parse(localStorage.getItem(key));
+  programs = Array.isArray(stored) && stored.length ? stored : defaults;
+} catch (_unused) {
+  programs = defaults;
+}
+var selected = programs[0].id,
+  editing = null,
+  active = null,
+  lastData = 0,
+  lastDistance = 0;
+var reading = {
+  speed: null,
+  incline: null,
+  distance: null
+};
+var bounds = {
+  speed: [0.8, 20],
+  incline: [0, 15]
+};
+var device = null,
+  server = null,
+  control = null,
+  dataChar = null,
+  hasControl = false,
+  supports = {
+    speed: false,
+    incline: false
+  };
+var commandChain = Promise.resolve(),
+  pending = null;
+var runGeneration = 0,
+  phaseApplying = false;
+function status(value) {
+  $("status").textContent = value;
+}
+function message(value) {
+  $("message").textContent = value;
+  $("message").hidden = !value;
+}
+function save() {
+  localStorage.setItem(key, JSON.stringify(programs));
+}
+function selectedProgram() {
+  return programs.find(function (p) {
+    return p.id === selected;
+  });
+}
+function renderPrograms() {
+  var _programs$, _selectedProgram;
+  var menu = $("program");
+  menu.replaceChildren();
+  var _iterator = _createForOfIteratorHelper(programs),
+    _step;
+  try {
+    for (_iterator.s(); !(_step = _iterator.n()).done;) {
+      var p = _step.value;
+      var o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.name;
+      menu.append(o);
+    }
+  } catch (err) {
+    _iterator.e(err);
+  } finally {
+    _iterator.f();
   }
-  $("edit").disabled=!selectedProgram()||!!active;
-  $("new").disabled=!!active;
+  if (!selectedProgram()) selected = (_programs$ = programs[0]) === null || _programs$ === void 0 ? void 0 : _programs$.id;
+  menu.value = selected || "";
+  var list = $("phases");
+  list.replaceChildren();
+  var _iterator2 = _createForOfIteratorHelper(((_selectedProgram = selectedProgram()) === null || _selectedProgram === void 0 ? void 0 : _selectedProgram.phases) || []),
+    _step2;
+  try {
+    for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
+      var phase = _step2.value;
+      var li = document.createElement("li");
+      li.textContent = "".concat(format(phase.amount), " ").concat(phase.kind === "distance" ? "km" : "min", " \xB7 ").concat(format(phase.speed), " km/h \xB7 ").concat(format(phase.incline), " %");
+      list.append(li);
+    }
+  } catch (err) {
+    _iterator2.e(err);
+  } finally {
+    _iterator2.f();
+  }
+  $("edit").disabled = !selectedProgram() || !!active;
+  $("new").disabled = !!active;
   renderControls();
 }
-function renderControls(){
-  const connected=!!server?.connected;
-  $("connect").disabled=connected;
-  $("disconnect").disabled=!connected||!!active;
-  $("speed").textContent=format(reading.speed);
-  $("incline").textContent=format(reading.incline);
-  $("distance").textContent=format(reading.distance==null?null:reading.distance/1000,2);
-  $("capabilities").textContent=connected?`Tempo steuerbar: ${supports.speed?"Ja":"Nein"} · Steigung steuerbar: ${supports.incline?"Ja":"Nein"} · Steuerung übernommen: ${hasControl?"Ja":"Nein"}`:"Steuerfunktionen werden nach der Verbindung geprüft.";
-  const fresh=Date.now()-lastData<5000;
-  const needsDistance=selectedProgram()?.phases?.some(p=>p.kind==="distance");
-  $("start").disabled=!!active||!connected||!hasControl||!supports.speed||!supports.incline||!fresh||reading.speed<=0.1||(needsDistance&&(reading.distance==null||Date.now()-lastDistance>=5000));
-  $("stop").disabled=!active;
-  if(!active){$("training").textContent="Laufband zuerst mit seiner Starttaste langsam starten.";$("remaining").textContent="—";}
+function renderControls() {
+  var _selectedProgram2;
+  var connected = !!(server !== null && server !== void 0 && server.connected);
+  $("connect").disabled = connected;
+  $("disconnect").disabled = !connected || !!active;
+  $("speed").textContent = format(reading.speed);
+  $("incline").textContent = format(reading.incline);
+  $("distance").textContent = format(reading.distance == null ? null : reading.distance / 1000, 2);
+  $("capabilities").textContent = connected ? "Tempo steuerbar: ".concat(supports.speed ? "Ja" : "Nein", " \xB7 Steigung steuerbar: ").concat(supports.incline ? "Ja" : "Nein", " \xB7 Steuerung \xFCbernommen: ").concat(hasControl ? "Ja" : "Nein") : "Steuerfunktionen werden nach der Verbindung geprüft.";
+  var fresh = Date.now() - lastData < 5000;
+  var needsDistance = (_selectedProgram2 = selectedProgram()) === null || _selectedProgram2 === void 0 || (_selectedProgram2 = _selectedProgram2.phases) === null || _selectedProgram2 === void 0 ? void 0 : _selectedProgram2.some(function (p) {
+    return p.kind === "distance";
+  });
+  $("start").disabled = !!active || !connected || !hasControl || !supports.speed || !supports.incline || !fresh || reading.speed <= 0.1 || needsDistance && (reading.distance == null || Date.now() - lastDistance >= 5000);
+  $("stop").disabled = !active;
+  if (!active) {
+    $("training").textContent = "Laufband zuerst mit seiner Starttaste langsam starten.";
+    $("remaining").textContent = "—";
+  }
 }
-function readInt16(view,offset){return view.getInt16(offset,true);}
-function parseData(event){
-  const v=event.target.value; if(v.byteLength<2)return;
-  const flags=v.getUint16(0,true);let i=2;
-  if(!(flags&1)&&i+2<=v.byteLength){reading.speed=v.getUint16(i,true)/100;i+=2;}
-  if(flags&2)i+=2;
-  if((flags&4)&&i+3<=v.byteLength){reading.distance=v.getUint8(i)+(v.getUint8(i+1)<<8)+(v.getUint8(i+2)<<16);lastDistance=Date.now();i+=3;}
-  if((flags&8)&&i+2<=v.byteLength){reading.incline=readInt16(v,i)/10;i+=2;}
-  lastData=Date.now(); renderControls();
+function readInt16(view, offset) {
+  return view.getInt16(offset, true);
 }
-function parseResponse(event){
-  const v=event.target.value;
-  if(v.byteLength<3||v.getUint8(0)!==0x80||!pending||pending.op!==v.getUint8(1))return;
-  const current=pending;pending=null;clearTimeout(current.timer);
-  if(v.getUint8(2)===1)current.resolve();
-  else current.reject(Error(`Laufband hat Befehl 0x${current.op.toString(16)} abgelehnt (Code ${v.getUint8(2)}).`));
+function parseData(event) {
+  var v = event.target.value;
+  if (v.byteLength < 2) return;
+  var flags = v.getUint16(0, true);
+  var i = 2;
+  if (!(flags & 1) && i + 2 <= v.byteLength) {
+    reading.speed = v.getUint16(i, true) / 100;
+    i += 2;
+  }
+  if (flags & 2) i += 2;
+  if (flags & 4 && i + 3 <= v.byteLength) {
+    reading.distance = v.getUint8(i) + (v.getUint8(i + 1) << 8) + (v.getUint8(i + 2) << 16);
+    lastDistance = Date.now();
+    i += 3;
+  }
+  if (flags & 8 && i + 2 <= v.byteLength) {
+    reading.incline = readInt16(v, i) / 10;
+    i += 2;
+  }
+  lastData = Date.now();
+  renderControls();
 }
-function command(bytes){
-  const run=async()=>{
-    if(!control||!server?.connected)throw Error("Keine Bluetooth-Verbindung.");
-    const op=bytes[0];
-    const response=new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>{if(pending?.op===op)pending=null;reject(Error("Keine Bestätigung vom Laufband."));},5000);
-      pending={op,resolve,reject,timer};
-    });
-    try {const write=control.writeValueWithResponse?.bind(control)||control.writeValue.bind(control);await write(new Uint8Array(bytes));await response;}
-    catch(e){if(pending?.op===op){clearTimeout(pending.timer);pending=null;}throw e;}
-  };
-  const result=commandChain.catch(()=>{}).then(run);
-  commandChain=result;
+function parseResponse(event) {
+  var v = event.target.value;
+  if (v.byteLength < 3 || v.getUint8(0) !== 0x80 || !pending || pending.op !== v.getUint8(1)) return;
+  var current = pending;
+  pending = null;
+  clearTimeout(current.timer);
+  if (v.getUint8(2) === 1) current.resolve();else current.reject(Error("Laufband hat Befehl 0x".concat(current.op.toString(16), " abgelehnt (Code ").concat(v.getUint8(2), ").")));
+}
+function command(bytes) {
+  var run = function () {
+    var _run = _asyncToGenerator(_regenerator().m(function _callee() {
+      var op, response, _control$writeValueWi, write, _t;
+      return _regenerator().w(function (_context) {
+        while (1) switch (_context.p = _context.n) {
+          case 0:
+            if (!(!control || !(server !== null && server !== void 0 && server.connected))) {
+              _context.n = 1;
+              break;
+            }
+            throw Error("Keine Bluetooth-Verbindung.");
+          case 1:
+            op = bytes[0];
+            response = new Promise(function (resolve, reject) {
+              var timer = setTimeout(function () {
+                if ((pending === null || pending === void 0 ? void 0 : pending.op) === op) pending = null;
+                reject(Error("Keine Bestätigung vom Laufband."));
+              }, 5000);
+              pending = {
+                op: op,
+                resolve: resolve,
+                reject: reject,
+                timer: timer
+              };
+            });
+            _context.p = 2;
+            write = ((_control$writeValueWi = control.writeValueWithResponse) === null || _control$writeValueWi === void 0 ? void 0 : _control$writeValueWi.bind(control)) || control.writeValue.bind(control);
+            _context.n = 3;
+            return write(new Uint8Array(bytes));
+          case 3:
+            _context.n = 4;
+            return response;
+          case 4:
+            _context.n = 6;
+            break;
+          case 5:
+            _context.p = 5;
+            _t = _context.v;
+            if ((pending === null || pending === void 0 ? void 0 : pending.op) === op) {
+              clearTimeout(pending.timer);
+              pending = null;
+            }
+            throw _t;
+          case 6:
+            return _context.a(2);
+        }
+      }, _callee, null, [[2, 5]]);
+    }));
+    function run() {
+      return _run.apply(this, arguments);
+    }
+    return run;
+  }();
+  var result = commandChain.catch(function () {}).then(run);
+  commandChain = result;
   return result;
 }
-async function optionalRead(service,id){try{return await(await service.getCharacteristic(id)).readValue();}catch{return null;}}
-async function connect(){
-  $("diagnostic").textContent="App-Code: Klick angekommen.";
-  message("");
-  if(!navigator.bluetooth){status("Web Bluetooth hier nicht verfügbar.");message("Bitte die HTTPS-Seite direkt in Bluefy öffnen und den Bluetooth-Zugriff für Bluefy erlauben.");return;}
-  try{
-    status("Suche Laufband …");
-    $("diagnostic").textContent="App-Code: Geräteauswahl angefordert.";
-    device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[UUID.service]});
-    $("diagnostic").textContent="App-Code: Gerät ausgewählt: "+(device.name||"ohne Namen");
-    device.addEventListener("gattserverdisconnected",disconnected);
-    server=await device.gatt.connect();
-    const service=await server.getPrimaryService(UUID.service);
-    const feature=await optionalRead(service,UUID.feature);
-    if(feature?.byteLength>=8){const bits=feature.getUint32(4,true);supports={speed:!!(bits&1),incline:!!(bits&2)};}
-    for(const [id,name,scale,signed] of [[UUID.speedRange,"speed",100,false],[UUID.inclineRange,"incline",10,true]]){
-      const v=await optionalRead(service,id);
-      if(v?.byteLength>=4){const a=signed?v.getInt16(0,true):v.getUint16(0,true),b=signed?v.getInt16(2,true):v.getUint16(2,true);if(a<=b)bounds[name]=[a/scale,b/scale];}
-    }
-    dataChar=await service.getCharacteristic(UUID.data);
-    dataChar.addEventListener("characteristicvaluechanged",parseData);
-    await dataChar.startNotifications();
-    try{
-      control=await service.getCharacteristic(UUID.control);
-      control.addEventListener("characteristicvaluechanged",parseResponse);
-      await control.startNotifications();
-      await command([0]); hasControl=true;
-    }catch(e){control=null;message(`FTMS-Steuerung nicht verfügbar: ${e.message}`);}
-    status(`Verbunden: ${device.name||"FTMS-Laufband"}`);
-  }catch(e){status("Nicht verbunden");$("diagnostic").textContent="App-Code: "+e.name+": "+e.message;if(e.name!=="NotFoundError")message(`Verbindung fehlgeschlagen: ${e.message}`);}
-  renderControls();
+function optionalRead(_x, _x2) {
+  return _optionalRead.apply(this, arguments);
 }
-function disconnected(){
-  const wasActive=!!active;runGeneration++;active=null;phaseApplying=false;server=null;control=null;dataChar=null;hasControl=false;
-  reading={speed:null,incline:null,distance:null};lastData=lastDistance=0;
-  status("Verbindung getrennt.");renderControls();renderPrograms();
-  if(wasActive)message("Verbindung unterbrochen. Bitte das Laufband direkt stoppen und prüfen.");
+function _optionalRead() {
+  _optionalRead = _asyncToGenerator(_regenerator().m(function _callee2(service, id) {
+    var _t2;
+    return _regenerator().w(function (_context2) {
+      while (1) switch (_context2.p = _context2.n) {
+        case 0:
+          _context2.p = 0;
+          _context2.n = 1;
+          return service.getCharacteristic(id);
+        case 1:
+          _context2.n = 2;
+          return _context2.v.readValue();
+        case 2:
+          return _context2.a(2, _context2.v);
+        case 3:
+          _context2.p = 3;
+          _t2 = _context2.v;
+          return _context2.a(2, null);
+      }
+    }, _callee2, null, [[0, 3]]);
+  }));
+  return _optionalRead.apply(this, arguments);
 }
-function disconnect(){if(server?.connected)server.disconnect();}
-function validate(p){
-  if(!p?.name?.trim()||!p.phases?.length)return false;
-  return p.phases.every(x=>Number.isFinite(x.amount)&&Number.isFinite(x.speed)&&Number.isFinite(x.incline)&&
-    (x.kind==="distance"?x.amount>=0.1&&x.amount<=100:x.amount>=1&&x.amount<=240)&&
-    x.speed>=bounds.speed[0]&&x.speed<=bounds.speed[1]&&x.incline>=bounds.incline[0]&&x.incline<=bounds.incline[1]);
+function connect() {
+  return _connect.apply(this, arguments);
 }
-async function applyPhase(phase,generation){
-  phaseApplying=true;
-  try{
-    await command([2,Math.round(phase.speed*100)&255,(Math.round(phase.speed*100)>>8)&255]);
-    if(generation!==runGeneration||!active)return;
-    const n=Math.round(phase.incline*10);
-    await command([3,n&255,(n>>8)&255]);
-  }finally{phaseApplying=false;}
+function _connect() {
+  _connect = _asyncToGenerator(_regenerator().m(function _callee3() {
+    var service, feature, bits, _i, _arr, _arr$_i, id, name, scale, signed, v, a, b, _t3, _t4;
+    return _regenerator().w(function (_context3) {
+      while (1) switch (_context3.p = _context3.n) {
+        case 0:
+          $("diagnostic").textContent = "App-Code: Klick angekommen.";
+          message("");
+          if (navigator.bluetooth) {
+            _context3.n = 1;
+            break;
+          }
+          status("Web Bluetooth hier nicht verfügbar.");
+          message("Bitte die HTTPS-Seite direkt in Bluefy öffnen und den Bluetooth-Zugriff für Bluefy erlauben.");
+          return _context3.a(2);
+        case 1:
+          _context3.p = 1;
+          status("Suche Laufband …");
+          $("diagnostic").textContent = "App-Code: Geräteauswahl angefordert.";
+          _context3.n = 2;
+          return navigator.bluetooth.requestDevice({
+            acceptAllDevices: true,
+            optionalServices: [UUID.service]
+          });
+        case 2:
+          device = _context3.v;
+          $("diagnostic").textContent = "App-Code: Gerät ausgewählt: " + (device.name || "ohne Namen");
+          device.addEventListener("gattserverdisconnected", disconnected);
+          _context3.n = 3;
+          return device.gatt.connect();
+        case 3:
+          server = _context3.v;
+          _context3.n = 4;
+          return server.getPrimaryService(UUID.service);
+        case 4:
+          service = _context3.v;
+          _context3.n = 5;
+          return optionalRead(service, UUID.feature);
+        case 5:
+          feature = _context3.v;
+          if ((feature === null || feature === void 0 ? void 0 : feature.byteLength) >= 8) {
+            bits = feature.getUint32(4, true);
+            supports = {
+              speed: !!(bits & 1),
+              incline: !!(bits & 2)
+            };
+          }
+          _i = 0, _arr = [[UUID.speedRange, "speed", 100, false], [UUID.inclineRange, "incline", 10, true]];
+        case 6:
+          if (!(_i < _arr.length)) {
+            _context3.n = 9;
+            break;
+          }
+          _arr$_i = _slicedToArray(_arr[_i], 4), id = _arr$_i[0], name = _arr$_i[1], scale = _arr$_i[2], signed = _arr$_i[3];
+          _context3.n = 7;
+          return optionalRead(service, id);
+        case 7:
+          v = _context3.v;
+          if ((v === null || v === void 0 ? void 0 : v.byteLength) >= 4) {
+            a = signed ? v.getInt16(0, true) : v.getUint16(0, true), b = signed ? v.getInt16(2, true) : v.getUint16(2, true);
+            if (a <= b) bounds[name] = [a / scale, b / scale];
+          }
+        case 8:
+          _i++;
+          _context3.n = 6;
+          break;
+        case 9:
+          _context3.n = 10;
+          return service.getCharacteristic(UUID.data);
+        case 10:
+          dataChar = _context3.v;
+          dataChar.addEventListener("characteristicvaluechanged", parseData);
+          _context3.n = 11;
+          return dataChar.startNotifications();
+        case 11:
+          _context3.p = 11;
+          _context3.n = 12;
+          return service.getCharacteristic(UUID.control);
+        case 12:
+          control = _context3.v;
+          control.addEventListener("characteristicvaluechanged", parseResponse);
+          _context3.n = 13;
+          return control.startNotifications();
+        case 13:
+          _context3.n = 14;
+          return command([0]);
+        case 14:
+          hasControl = true;
+          _context3.n = 16;
+          break;
+        case 15:
+          _context3.p = 15;
+          _t3 = _context3.v;
+          control = null;
+          message("FTMS-Steuerung nicht verf\xFCgbar: ".concat(_t3.message));
+        case 16:
+          status("Verbunden: ".concat(device.name || "FTMS-Laufband"));
+          _context3.n = 18;
+          break;
+        case 17:
+          _context3.p = 17;
+          _t4 = _context3.v;
+          status("Nicht verbunden");
+          $("diagnostic").textContent = "App-Code: " + _t4.name + ": " + _t4.message;
+          if (_t4.name !== "NotFoundError") message("Verbindung fehlgeschlagen: ".concat(_t4.message));
+        case 18:
+          renderControls();
+        case 19:
+          return _context3.a(2);
+      }
+    }, _callee3, null, [[11, 15], [1, 17]]);
+  }));
+  return _connect.apply(this, arguments);
 }
-async function start(){
-  const p=selectedProgram();if(!validate(p)){message("Programmwerte liegen außerhalb der zulässigen Bereiche.");return;}
-  if($("start").disabled)return;
+function disconnected() {
+  var wasActive = !!active;
   runGeneration++;
-  active={program:structuredClone(p),index:0,started:Date.now(),distance:reading.distance};
-  renderControls();renderPrograms();message("");
-  try{await applyPhase(active.program.phases[0],runGeneration);}catch(e){fail(e);}
+  active = null;
+  phaseApplying = false;
+  server = null;
+  control = null;
+  dataChar = null;
+  hasControl = false;
+  reading = {
+    speed: null,
+    incline: null,
+    distance: null
+  };
+  lastData = lastDistance = 0;
+  status("Verbindung getrennt.");
+  renderControls();
+  renderPrograms();
+  if (wasActive) message("Verbindung unterbrochen. Bitte das Laufband direkt stoppen und prüfen.");
 }
-function fail(e){runGeneration++;active=null;phaseApplying=false;renderControls();renderPrograms();message(`Steuerbefehl fehlgeschlagen: ${e.message} Bitte Laufband direkt stoppen und prüfen.`);}
-async function stop(note){
-  runGeneration++;active=null;renderControls();renderPrograms();
-  if(!control||!server?.connected){message("Keine Bluetooth-Verbindung. Bitte Laufband direkt stoppen.");return;}
-  try{await command([8,1]);message(note||"Stopp bestätigt. Bitte prüfen, ob das Laufband steht.");}
-  catch(e){message(`Stopp nicht bestätigt: ${e.message} Bitte Stopptaste am Laufband verwenden.`);}
+function disconnect() {
+  if (server !== null && server !== void 0 && server.connected) server.disconnect();
 }
-function tick(){
-  renderControls();if(!active)return;
-  if(!server?.connected||Date.now()-lastData>5000){fail(Error("Keine aktuellen Laufbanddaten."));return;}
-  if(reading.speed<=0.1){active=null;renderControls();renderPrograms();message("Laufband wurde gestoppt. Programm beendet.");return;}
-  const p=active.program.phases[active.index];
-  if(p.kind==="distance"&&(!Number.isFinite(reading.distance)||Date.now()-lastDistance>5000||reading.distance<active.distance)){fail(Error("Distanzdaten fehlen oder wurden zurückgesetzt."));return;}
-  const remaining=p.kind==="distance"?Math.max(0,p.amount-(reading.distance-active.distance)/1000):Math.max(0,Math.ceil(p.amount*60-(Date.now()-active.started)/1000));
-  $("training").textContent=`${active.program.name} · Abschnitt ${active.index+1}/${active.program.phases.length}`;
-  $("remaining").textContent=p.kind==="distance"?`${format(remaining,2)} km`:`${Math.floor(remaining/60)}:${String(remaining%60).padStart(2,"0")}`;
-  if(remaining>0||phaseApplying)return;
-  if(active.index+1>=active.program.phases.length){void stop("Programm beendet. Bitte prüfen, ob das Laufband steht.");return;}
-  active.index++;active.started=Date.now();active.distance=reading.distance;
-  void applyPhase(active.program.phases[active.index],runGeneration).catch(fail);
+function validate(p) {
+  var _p$name, _p$phases;
+  if (!(p !== null && p !== void 0 && (_p$name = p.name) !== null && _p$name !== void 0 && _p$name.trim()) || !((_p$phases = p.phases) !== null && _p$phases !== void 0 && _p$phases.length)) return false;
+  return p.phases.every(function (x) {
+    return Number.isFinite(x.amount) && Number.isFinite(x.speed) && Number.isFinite(x.incline) && (x.kind === "distance" ? x.amount >= 0.1 && x.amount <= 100 : x.amount >= 1 && x.amount <= 240) && x.speed >= bounds.speed[0] && x.speed <= bounds.speed[1] && x.incline >= bounds.incline[0] && x.incline <= bounds.incline[1];
+  });
 }
-function phaseRow(p){
-  const row=document.createElement("div");row.className="phase-row";
-  row.innerHTML='<div class="phase-grid"><label>Ziel<select class="kind"><option value="time">Zeit (Minuten)</option><option value="distance">Distanz (km)</option></select></label><label>Wert<input class="amount" type="number" min="0.1" max="240" step="0.1" required></label><label>Tempo (km/h)<input class="target-speed" type="number" min="0.8" max="20" step="0.1" required></label><label>Steigung (%)<input class="target-incline" type="number" min="0" max="15" step="0.1" required></label></div><button type="button" class="secondary remove-phase">Abschnitt entfernen</button>';
-  row.querySelector(".kind").value=p.kind;row.querySelector(".amount").value=p.amount;row.querySelector(".target-speed").value=p.speed;row.querySelector(".target-incline").value=p.incline;
-  row.querySelector(".remove-phase").onclick=()=>row.remove();
+function applyPhase(_x3, _x4) {
+  return _applyPhase.apply(this, arguments);
+}
+function _applyPhase() {
+  _applyPhase = _asyncToGenerator(_regenerator().m(function _callee4(phase, generation) {
+    var n;
+    return _regenerator().w(function (_context4) {
+      while (1) switch (_context4.p = _context4.n) {
+        case 0:
+          phaseApplying = true;
+          _context4.p = 1;
+          _context4.n = 2;
+          return command([2, Math.round(phase.speed * 100) & 255, Math.round(phase.speed * 100) >> 8 & 255]);
+        case 2:
+          if (!(generation !== runGeneration || !active)) {
+            _context4.n = 3;
+            break;
+          }
+          return _context4.a(2);
+        case 3:
+          n = Math.round(phase.incline * 10);
+          _context4.n = 4;
+          return command([3, n & 255, n >> 8 & 255]);
+        case 4:
+          _context4.p = 4;
+          phaseApplying = false;
+          return _context4.f(4);
+        case 5:
+          return _context4.a(2);
+      }
+    }, _callee4, null, [[1,, 4, 5]]);
+  }));
+  return _applyPhase.apply(this, arguments);
+}
+function start() {
+  return _start.apply(this, arguments);
+}
+function _start() {
+  _start = _asyncToGenerator(_regenerator().m(function _callee5() {
+    var p, _t5;
+    return _regenerator().w(function (_context5) {
+      while (1) switch (_context5.p = _context5.n) {
+        case 0:
+          p = selectedProgram();
+          if (validate(p)) {
+            _context5.n = 1;
+            break;
+          }
+          message("Programmwerte liegen außerhalb der zulässigen Bereiche.");
+          return _context5.a(2);
+        case 1:
+          if (!$("start").disabled) {
+            _context5.n = 2;
+            break;
+          }
+          return _context5.a(2);
+        case 2:
+          runGeneration++;
+          active = {
+            program: structuredClone(p),
+            index: 0,
+            started: Date.now(),
+            distance: reading.distance
+          };
+          renderControls();
+          renderPrograms();
+          message("");
+          _context5.p = 3;
+          _context5.n = 4;
+          return applyPhase(active.program.phases[0], runGeneration);
+        case 4:
+          _context5.n = 6;
+          break;
+        case 5:
+          _context5.p = 5;
+          _t5 = _context5.v;
+          fail(_t5);
+        case 6:
+          return _context5.a(2);
+      }
+    }, _callee5, null, [[3, 5]]);
+  }));
+  return _start.apply(this, arguments);
+}
+function fail(e) {
+  runGeneration++;
+  active = null;
+  phaseApplying = false;
+  renderControls();
+  renderPrograms();
+  message("Steuerbefehl fehlgeschlagen: ".concat(e.message, " Bitte Laufband direkt stoppen und pr\xFCfen."));
+}
+function stop(_x5) {
+  return _stop.apply(this, arguments);
+}
+function _stop() {
+  _stop = _asyncToGenerator(_regenerator().m(function _callee6(note) {
+    var _t6;
+    return _regenerator().w(function (_context6) {
+      while (1) switch (_context6.p = _context6.n) {
+        case 0:
+          runGeneration++;
+          active = null;
+          renderControls();
+          renderPrograms();
+          if (!(!control || !(server !== null && server !== void 0 && server.connected))) {
+            _context6.n = 1;
+            break;
+          }
+          message("Keine Bluetooth-Verbindung. Bitte Laufband direkt stoppen.");
+          return _context6.a(2);
+        case 1:
+          _context6.p = 1;
+          _context6.n = 2;
+          return command([8, 1]);
+        case 2:
+          message(note || "Stopp bestätigt. Bitte prüfen, ob das Laufband steht.");
+          _context6.n = 4;
+          break;
+        case 3:
+          _context6.p = 3;
+          _t6 = _context6.v;
+          message("Stopp nicht best\xE4tigt: ".concat(_t6.message, " Bitte Stopptaste am Laufband verwenden."));
+        case 4:
+          return _context6.a(2);
+      }
+    }, _callee6, null, [[1, 3]]);
+  }));
+  return _stop.apply(this, arguments);
+}
+function tick() {
+  renderControls();
+  if (!active) return;
+  if (!(server !== null && server !== void 0 && server.connected) || Date.now() - lastData > 5000) {
+    fail(Error("Keine aktuellen Laufbanddaten."));
+    return;
+  }
+  if (reading.speed <= 0.1) {
+    active = null;
+    renderControls();
+    renderPrograms();
+    message("Laufband wurde gestoppt. Programm beendet.");
+    return;
+  }
+  var p = active.program.phases[active.index];
+  if (p.kind === "distance" && (!Number.isFinite(reading.distance) || Date.now() - lastDistance > 5000 || reading.distance < active.distance)) {
+    fail(Error("Distanzdaten fehlen oder wurden zurückgesetzt."));
+    return;
+  }
+  var remaining = p.kind === "distance" ? Math.max(0, p.amount - (reading.distance - active.distance) / 1000) : Math.max(0, Math.ceil(p.amount * 60 - (Date.now() - active.started) / 1000));
+  $("training").textContent = "".concat(active.program.name, " \xB7 Abschnitt ").concat(active.index + 1, "/").concat(active.program.phases.length);
+  $("remaining").textContent = p.kind === "distance" ? "".concat(format(remaining, 2), " km") : "".concat(Math.floor(remaining / 60), ":").concat(String(remaining % 60).padStart(2, "0"));
+  if (remaining > 0 || phaseApplying) return;
+  if (active.index + 1 >= active.program.phases.length) {
+    void stop("Programm beendet. Bitte prüfen, ob das Laufband steht.");
+    return;
+  }
+  active.index++;
+  active.started = Date.now();
+  active.distance = reading.distance;
+  void applyPhase(active.program.phases[active.index], runGeneration).catch(fail);
+}
+function phaseRow(p) {
+  var row = document.createElement("div");
+  row.className = "phase-row";
+  row.innerHTML = '<div class="phase-grid"><label>Ziel<select class="kind"><option value="time">Zeit (Minuten)</option><option value="distance">Distanz (km)</option></select></label><label>Wert<input class="amount" type="number" min="0.1" max="240" step="0.1" required></label><label>Tempo (km/h)<input class="target-speed" type="number" min="0.8" max="20" step="0.1" required></label><label>Steigung (%)<input class="target-incline" type="number" min="0" max="15" step="0.1" required></label></div><button type="button" class="secondary remove-phase">Abschnitt entfernen</button>';
+  row.querySelector(".kind").value = p.kind;
+  row.querySelector(".amount").value = p.amount;
+  row.querySelector(".target-speed").value = p.speed;
+  row.querySelector(".target-incline").value = p.incline;
+  row.querySelector(".remove-phase").onclick = function () {
+    return row.remove();
+  };
   $("phase-editor").append(row);
 }
-function openEditor(isNew){
-  editing=isNew?{id:crypto.randomUUID(),name:"Neues Programm",phases:[{kind:"time",amount:30,speed:5,incline:0}]}:structuredClone(selectedProgram());
-  $("program-name").value=editing.name;$("phase-editor").replaceChildren();editing.phases.forEach(phaseRow);
-  $("delete-program").hidden=isNew;$("editor").showModal();
+function openEditor(isNew) {
+  editing = isNew ? {
+    id: crypto.randomUUID(),
+    name: "Neues Programm",
+    phases: [{
+      kind: "time",
+      amount: 30,
+      speed: 5,
+      incline: 0
+    }]
+  } : structuredClone(selectedProgram());
+  $("program-name").value = editing.name;
+  $("phase-editor").replaceChildren();
+  editing.phases.forEach(phaseRow);
+  $("delete-program").hidden = isNew;
+  $("editor").showModal();
 }
-function saveEditor(event){
+function saveEditor(event) {
   event.preventDefault();
-  const p={id:editing.id,name:$("program-name").value.trim(),phases:[...$("phase-editor").children].map(row=>({kind:row.querySelector(".kind").value,amount:Number(row.querySelector(".amount").value),speed:Number(row.querySelector(".target-speed").value),incline:Number(row.querySelector(".target-incline").value)}))};
-  if(!validate(p)){message("Bitte alle Abschnitte mit gültigen Werten ausfüllen.");return;}
-  const i=programs.findIndex(x=>x.id===p.id);if(i<0)programs.push(p);else programs[i]=p;
-  selected=p.id;save();renderPrograms();$("editor").close();message("");
+  var p = {
+    id: editing.id,
+    name: $("program-name").value.trim(),
+    phases: _toConsumableArray($("phase-editor").children).map(function (row) {
+      return {
+        kind: row.querySelector(".kind").value,
+        amount: Number(row.querySelector(".amount").value),
+        speed: Number(row.querySelector(".target-speed").value),
+        incline: Number(row.querySelector(".target-incline").value)
+      };
+    })
+  };
+  if (!validate(p)) {
+    message("Bitte alle Abschnitte mit gültigen Werten ausfüllen.");
+    return;
+  }
+  var i = programs.findIndex(function (x) {
+    return x.id === p.id;
+  });
+  if (i < 0) programs.push(p);else programs[i] = p;
+  selected = p.id;
+  save();
+  renderPrograms();
+  $("editor").close();
+  message("");
 }
-$("connect").addEventListener("click",connect);$("disconnect").onclick=disconnect;$("start").onclick=start;$("stop").onclick=()=>void stop();
-$("program").onchange=e=>{selected=e.target.value;renderPrograms();};
-$("edit").onclick=()=>openEditor(false);$("new").onclick=()=>openEditor(true);
-$("add-phase").onclick=()=>phaseRow({kind:"time",amount:10,speed:5,incline:0});
-$("cancel-edit").onclick=()=>$("editor").close();$("editor-form").onsubmit=saveEditor;
-$("delete-program").onclick=()=>{programs=programs.filter(p=>p.id!==editing.id);if(!programs.length)programs=structuredClone(defaults);selected=programs[0].id;save();renderPrograms();$("editor").close();};
-document.addEventListener("visibilitychange",()=>{if(document.hidden&&active)void stop("Seite verlassen: Stopp angefordert. Bitte Laufband direkt prüfen.");});
-window.addEventListener("pagehide",()=>{if(active)void stop("Seite geschlossen: Stopp angefordert. Bitte Laufband direkt prüfen.");});
-if(!navigator.bluetooth)status("Web Bluetooth fehlt. Bitte in Bluefy öffnen.");
-if("serviceWorker" in navigator)navigator.serviceWorker.register("service-worker.js").catch(()=>{});
-renderPrograms();setInterval(tick,1000);
+$("connect").addEventListener("click", connect);
+$("disconnect").onclick = disconnect;
+$("start").onclick = start;
+$("stop").onclick = function () {
+  return void stop();
+};
+$("program").onchange = function (e) {
+  selected = e.target.value;
+  renderPrograms();
+};
+$("edit").onclick = function () {
+  return openEditor(false);
+};
+$("new").onclick = function () {
+  return openEditor(true);
+};
+$("add-phase").onclick = function () {
+  return phaseRow({
+    kind: "time",
+    amount: 10,
+    speed: 5,
+    incline: 0
+  });
+};
+$("cancel-edit").onclick = function () {
+  return $("editor").close();
+};
+$("editor-form").onsubmit = saveEditor;
+$("delete-program").onclick = function () {
+  programs = programs.filter(function (p) {
+    return p.id !== editing.id;
+  });
+  if (!programs.length) programs = structuredClone(defaults);
+  selected = programs[0].id;
+  save();
+  renderPrograms();
+  $("editor").close();
+};
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden && active) void stop("Seite verlassen: Stopp angefordert. Bitte Laufband direkt prüfen.");
+});
+window.addEventListener("pagehide", function () {
+  if (active) void stop("Seite geschlossen: Stopp angefordert. Bitte Laufband direkt prüfen.");
+});
+if (!navigator.bluetooth) status("Web Bluetooth fehlt. Bitte in Bluefy öffnen.");
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js").catch(function () {});
+renderPrograms();
+setInterval(tick, 1000);
 
 </script>
 </body>
