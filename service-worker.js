@@ -1,5 +1,5 @@
-const cacheName="paragon-trainer-v5";
-const assets=["./","index.html","style.css","app.js?v=5","manifest.webmanifest"];
+const cacheName="paragon-trainer-v6";
+const assets=["./","index.html","style.css","manifest.webmanifest"];
 self.addEventListener("install",event=>event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(assets))));
 self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==cacheName).map(key=>caches.delete(key))))));
 self.addEventListener("fetch",event=>{
