@@ -16,7 +16,8 @@ let reading={speed:null,incline:null,distance:null};
 let bounds={speed:[0.8,20],incline:[0,15]};
 let device=null, server=null, control=null, dataChar=null, hasControl=false, supports={speed:false,incline:false};
 let commandChain=Promise.resolve(), pending=null;
-let runGeneration=0, phaseApplying=false;
+let runGeneration=0, phaseApplying=false, stopping=false;
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 function status(value){ $("status").textContent=value; }
 function message(value){ $("message").textContent=value; $("message").hidden=!value; }
@@ -47,9 +48,9 @@ function renderControls(){
   $("capabilities").textContent=connected?`Tempo steuerbar: ${supports.speed?"Ja":"Nein"} · Steigung steuerbar: ${supports.incline?"Ja":"Nein"} · Steuerung übernommen: ${hasControl?"Ja":"Nein"}`:"Steuerfunktionen werden nach der Verbindung geprüft.";
   const fresh=Date.now()-lastData<5000;
   const needsDistance=selectedProgram()?.phases?.some(p=>p.kind==="distance");
-  $("start").disabled=!!active||!connected||!hasControl||!supports.speed||!supports.incline||!fresh||reading.speed<=0.1||(needsDistance&&(reading.distance==null||Date.now()-lastDistance>=5000));
+  $("start").disabled=!!active||stopping||!connected||!hasControl||!supports.speed||!supports.incline||!fresh||reading.speed==null||(needsDistance&&(reading.distance==null||Date.now()-lastDistance>=5000));
   $("stop").disabled=!active;
-  if(!active){$("training").textContent="Laufband zuerst mit seiner Starttaste langsam starten.";$("remaining").textContent="—";}
+  if(!active){$("training").textContent="Sicherheitsschlüssel befestigen und vor dem Start auf die seitlichen Trittflächen stellen.";$("remaining").textContent="—";}
 }
 function readInt16(view,offset){return view.getInt16(offset,true);}
 function parseData(event){
@@ -131,30 +132,78 @@ function validate(p){
 async function applyPhase(phase,generation){
   phaseApplying=true;
   try{
-    await command([2,Math.round(phase.speed*100)&255,(Math.round(phase.speed*100)>>8)&255]);
-    if(generation!==runGeneration||!active)return;
     const n=Math.round(phase.incline*10);
     await command([3,n&255,(n>>8)&255]);
+    let current=Math.max(bounds.speed[0],reading.speed??bounds.speed[0]);
+    while(Math.abs(current-phase.speed)>0.05){
+      if(generation!==runGeneration||!active)return;
+      const next=current+Math.sign(phase.speed-current)*Math.min(1,Math.abs(phase.speed-current));
+      const raw=Math.round(next*100);
+      await command([2,raw&255,(raw>>8)&255]);
+      current=next;
+      if(Math.abs(current-phase.speed)>0.05)await delay(2000);
+    }
   }finally{phaseApplying=false;}
 }
 async function start(){
   const p=selectedProgram();if(!validate(p)){message("Programmwerte liegen außerhalb der zulässigen Bereiche.");return;}
   if($("start").disabled)return;
   runGeneration++;
-  active={program:structuredClone(p),index:0,started:Date.now(),distance:reading.distance};
+  const generation=runGeneration;
+  active={program:structuredClone(p),index:0,started:null,distance:null,state:"countdown",countdownUntil:Date.now()+3000};
   renderControls();renderPrograms();message("");
-  try{await applyPhase(active.program.phases[0],runGeneration);}catch(e){fail(e);}
+  try{
+    await delay(3000);
+    if(generation!==runGeneration||!active)return;
+    active.state="starting";
+    if(reading.speed<=0.1){
+      const low=Math.round(bounds.speed[0]*100);
+      await command([2,low&255,(low>>8)&255]);
+      if(generation!==runGeneration||!active)return;
+      await command([7]);
+      const until=Date.now()+10000;
+      while((reading.speed??0)<=0.1&&Date.now()<until){
+        if(generation!==runGeneration||!active)return;
+        await delay(250);
+      }
+      if((reading.speed??0)<=0.1)throw Error("Band meldet nach FTMS-Start keine Bewegung.");
+    }
+    if(generation!==runGeneration||!active)return;
+    active.state="ramping";
+    await applyPhase(active.program.phases[0],generation);
+    if(generation!==runGeneration||!active)return;
+    active.started=Date.now();active.distance=reading.distance;active.state="running";
+  }catch(e){
+    if(generation!==runGeneration)return;
+    await stop(`Start nicht abgeschlossen: ${e.message} Bitte Laufband direkt prüfen.`);
+  }
 }
-function fail(e){runGeneration++;active=null;phaseApplying=false;renderControls();renderPrograms();message(`Steuerbefehl fehlgeschlagen: ${e.message} Bitte Laufband direkt stoppen und prüfen.`);}
+function fail(e){
+  if(active)void stop(`Steuerbefehl fehlgeschlagen: ${e.message} Bitte Laufband direkt prüfen.`);
+  else message(`Steuerbefehl fehlgeschlagen: ${e.message} Bitte Laufband direkt stoppen und prüfen.`);
+}
 async function stop(note){
-  runGeneration++;active=null;renderControls();renderPrograms();
-  if(!control||!server?.connected){message("Keine Bluetooth-Verbindung. Bitte Laufband direkt stoppen.");return;}
+  const wasCountdown=active?.state==="countdown";
+  runGeneration++;active=null;stopping=true;renderControls();renderPrograms();
+  if(wasCountdown){stopping=false;message("Start abgebrochen.");renderControls();return;}
+  if(!control||!server?.connected){stopping=false;message("Keine Bluetooth-Verbindung. Bitte Laufband direkt stoppen.");renderControls();return;}
   try{await command([8,1]);message(note||"Stopp bestätigt. Bitte prüfen, ob das Laufband steht.");}
-  catch(e){message(`Stopp nicht bestätigt: ${e.message} Bitte Stopptaste am Laufband verwenden.`);}
+  catch(e){message(`${note||"Stopp nicht bestätigt."} Bluetooth-Stopp fehlgeschlagen: ${e.message} Bitte Stopptaste am Laufband verwenden.`);}
+  finally{stopping=false;renderControls();}
 }
 function tick(){
   renderControls();if(!active)return;
   if(!server?.connected||Date.now()-lastData>5000){fail(Error("Keine aktuellen Laufbanddaten."));return;}
+  if(active.state==="countdown"){
+    $("training").textContent="Band startet in …";
+    $("remaining").textContent=String(Math.max(1,Math.ceil((active.countdownUntil-Date.now())/1000)));
+    return;
+  }
+  if(active.state==="starting"){$("training").textContent="Starte Laufband über Bluetooth …";$("remaining").textContent="—";return;}
+  if(active.state==="ramping"){
+    if(reading.speed<=0.1){runGeneration++;active=null;renderControls();renderPrograms();message("Laufband wurde gestoppt. Programm beendet.");return;}
+    $("training").textContent="Stelle Tempo und Steigung ein …";$("remaining").textContent="—";return;
+  }
   if(reading.speed<=0.1){active=null;renderControls();renderPrograms();message("Laufband wurde gestoppt. Programm beendet.");return;}
   const p=active.program.phases[active.index];
   if(p.kind==="distance"&&(!Number.isFinite(reading.distance)||Date.now()-lastDistance>5000||reading.distance<active.distance)){fail(Error("Distanzdaten fehlen oder wurden zurückgesetzt."));return;}
@@ -163,8 +212,12 @@ function tick(){
   $("remaining").textContent=p.kind==="distance"?`${format(remaining,2)} km`:`${Math.floor(remaining/60)}:${String(remaining%60).padStart(2,"0")}`;
   if(remaining>0||phaseApplying)return;
   if(active.index+1>=active.program.phases.length){void stop("Programm beendet. Bitte prüfen, ob das Laufband steht.");return;}
-  active.index++;active.started=Date.now();active.distance=reading.distance;
-  void applyPhase(active.program.phases[active.index],runGeneration).catch(fail);
+  active.index++;active.state="ramping";
+  const generation=runGeneration;
+  void applyPhase(active.program.phases[active.index],generation).then(()=>{
+    if(generation!==runGeneration||!active)return;
+    active.started=Date.now();active.distance=reading.distance;active.state="running";
+  }).catch(fail);
 }
 function phaseRow(p){
   const row=document.createElement("div");row.className="phase-row";
