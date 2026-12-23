@@ -18,7 +18,8 @@
       <p id="status">Bereit zur Verbindung</p>
       <div class="actions"><button id="connect">Laufband verbinden</button><button id="disconnect" class="secondary" disabled>Trennen</button></div>
       <p id="capabilities" class="muted">Steuerfunktionen werden nach der Verbindung geprüft.</p>
-      <p class="muted">Version 2 · Suche ohne Gerätefilter</p>
+      <p class="muted">Version 3 · Bluetooth-Diagnose</p>
+      <p id="diagnostic" class="muted">JavaScript noch nicht gestartet.</p>
     </section>
     <section class="metrics" aria-label="Laufbanddaten">
       <div><span>Tempo</span><strong id="speed">—</strong><small>km/h</small></div>
@@ -51,5 +52,26 @@
       <button id="delete-program" type="button" class="danger">Programm löschen</button>
     </form>
   </dialog>
+  <script>
+    (function () {
+      var line = document.getElementById('diagnostic');
+      var clicks = 0;
+      function bluetoothState() {
+        try { return typeof navigator.bluetooth; }
+        catch (error) { return 'Fehler: ' + error.message; }
+      }
+      line.textContent = 'JavaScript aktiv · navigator.bluetooth: ' + bluetoothState();
+      document.getElementById('connect').addEventListener('click', function () {
+        clicks += 1;
+        line.textContent = 'Tippen erkannt (' + clicks + ') · navigator.bluetooth: ' + bluetoothState();
+      });
+      window.addEventListener('error', function (event) {
+        line.textContent = 'JavaScript-Fehler: ' + event.message;
+      });
+      window.addEventListener('unhandledrejection', function (event) {
+        line.textContent = 'Bluetooth-Fehler: ' + (event.reason && event.reason.message || event.reason);
+      });
+    }());
+  </script>
 </body>
 </html>
