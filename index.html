@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101a25">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Paragon Trainer</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><h1>Paragon Trainer</h1><p>Eigene Programme für dein Laufband</p></header>
+    <section class="card">
+      <h2>Verbindung</h2>
+      <p id="status">Bereit zur Verbindung</p>
+      <div class="actions"><button id="connect">Laufband verbinden</button><button id="disconnect" class="secondary" disabled>Trennen</button></div>
+      <p id="capabilities" class="muted">Steuerfunktionen werden nach der Verbindung geprüft.</p>
+    </section>
+    <section class="metrics" aria-label="Laufbanddaten">
+      <div><span>Tempo</span><strong id="speed">—</strong><small>km/h</small></div>
+      <div><span>Steigung</span><strong id="incline">—</strong><small>%</small></div>
+      <div><span>Strecke</span><strong id="distance">—</strong><small>km</small></div>
+    </section>
+    <section class="card">
+      <h2>Programme</h2>
+      <label for="program">Programm wählen</label>
+      <select id="program"></select>
+      <ol id="phases"></ol>
+      <div class="actions"><button id="edit" class="secondary">Bearbeiten</button><button id="new" class="secondary">Neu</button></div>
+    </section>
+    <section class="card">
+      <h2>Training</h2>
+      <p id="training">Laufband zuerst mit seiner Starttaste langsam starten.</p>
+      <div id="remaining" class="remaining">—</div>
+      <div class="actions"><button id="start" disabled>Programm starten</button><button id="stop" class="danger" disabled>Programm beenden und Band stoppen</button></div>
+      <p class="muted">Während des Programms Bluefy geöffnet und den Bildschirm aktiv lassen. Stopptaste und Sicherheitsschlüssel am Laufband griffbereit halten.</p>
+    </section>
+    <p id="message" role="alert" hidden></p>
+  </main>
+  <dialog id="editor">
+    <form id="editor-form" method="dialog">
+      <h2>Programm bearbeiten</h2>
+      <label>Name <input id="program-name" required maxlength="60"></label>
+      <div id="phase-editor"></div>
+      <button id="add-phase" type="button" class="secondary">Abschnitt hinzufügen</button>
+      <div class="actions"><button id="cancel-edit" type="button" class="secondary">Abbrechen</button><button type="submit">Speichern</button></div>
+      <button id="delete-program" type="button" class="danger">Programm löschen</button>
+    </form>
+  </dialog>
+</body>
+</html>
