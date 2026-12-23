@@ -17,7 +17,7 @@
       <p id="status">Bereit zur Verbindung</p>
       <div class="actions"><button id="connect">Laufband verbinden</button><button id="disconnect" class="secondary" disabled>Trennen</button></div>
       <p id="capabilities" class="muted">Steuerfunktionen werden nach der Verbindung geprüft.</p>
-      <p class="muted">Version 9 · Start über Bluetooth</p>
+      <p class="muted">Version 10 · Startdiagnose</p>
       <p id="diagnostic" class="muted">JavaScript noch nicht gestartet.</p>
       <p id="script-error" role="alert" hidden style="color:#fff;background:#9b2736;padding:14px;border-radius:10px;font-weight:bold"></p>
     </section>
@@ -78,7 +78,8 @@
         line.textContent = 'Tippen erkannt (' + clicks + ') · navigator.bluetooth: ' + bluetoothState() + scriptState();
       });
       window.addEventListener('error', function (event) {
-        errorLine.textContent = 'JavaScript-Fehler: ' + event.message + ' (Zeile ' + event.lineno + ')';
+        if (!errorLine.hidden && event.message === 'Script error.') return;
+        errorLine.textContent = 'JavaScript-Fehler: ' + event.message + ' (Zeile ' + event.lineno + ', Quelle ' + (event.filename || 'unbekannt') + ')';
         errorLine.hidden = false;
       });
       window.addEventListener('unhandledrejection', function (event) {
@@ -88,6 +89,7 @@
     }());
   </script>
   <script>
+try {
 "use strict";
 
 function _slicedToArray(e, i) { return _iterableToArrayLimit(e, i) || _unsupportedIterableToArray(e, i) || _nonIterableRest(); }
@@ -148,6 +150,15 @@ var format = function format(n) {
   var d = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : 1;
   return n == null ? "—" : n.toFixed(d).replace(".", ",");
 };
+var clear = function clear(node) {
+  while (node.firstChild) node.removeChild(node.firstChild);
+};
+var copy = function copy(value) {
+  return JSON.parse(JSON.stringify(value));
+};
+var newId = function newId() {
+  return "programm-" + Date.now() + "-" + Math.floor(Math.random() * 1000000);
+};
 var programs;
 try {
   var stored = JSON.parse(localStorage.getItem(key));
@@ -206,7 +217,7 @@ function selectedProgram() {
 function renderPrograms() {
   var _programs$, _selectedProgram;
   var menu = $("program");
-  menu.replaceChildren();
+  clear(menu);
   var _iterator = _createForOfIteratorHelper(programs),
     _step;
   try {
@@ -215,7 +226,7 @@ function renderPrograms() {
       var o = document.createElement("option");
       o.value = p.id;
       o.textContent = p.name;
-      menu.append(o);
+      menu.appendChild(o);
     }
   } catch (err) {
     _iterator.e(err);
@@ -225,7 +236,7 @@ function renderPrograms() {
   if (!selectedProgram()) selected = (_programs$ = programs[0]) === null || _programs$ === void 0 ? void 0 : _programs$.id;
   menu.value = selected || "";
   var list = $("phases");
-  list.replaceChildren();
+  clear(list);
   var _iterator2 = _createForOfIteratorHelper(((_selectedProgram = selectedProgram()) === null || _selectedProgram === void 0 ? void 0 : _selectedProgram.phases) || []),
     _step2;
   try {
@@ -233,7 +244,7 @@ function renderPrograms() {
       var phase = _step2.value;
       var li = document.createElement("li");
       li.textContent = "".concat(format(phase.amount), " ").concat(phase.kind === "distance" ? "km" : "min", " \xB7 ").concat(format(phase.speed), " km/h \xB7 ").concat(format(phase.incline), " %");
-      list.append(li);
+      list.appendChild(li);
     }
   } catch (err) {
     _iterator2.e(err);
@@ -607,7 +618,7 @@ function _start() {
           runGeneration++;
           generation = runGeneration;
           active = {
-            program: structuredClone(p),
+            program: copy(p),
             index: 0,
             started: null,
             distance: null,
@@ -838,11 +849,11 @@ function phaseRow(p) {
   row.querySelector(".remove-phase").onclick = function () {
     return row.remove();
   };
-  $("phase-editor").append(row);
+  $("phase-editor").appendChild(row);
 }
 function openEditor(isNew) {
   editing = isNew ? {
-    id: crypto.randomUUID(),
+    id: newId(),
     name: "Neues Programm",
     phases: [{
       kind: "time",
@@ -850,9 +861,9 @@ function openEditor(isNew) {
       speed: 5,
       incline: 0
     }]
-  } : structuredClone(selectedProgram());
+  } : copy(selectedProgram());
   $("program-name").value = editing.name;
-  $("phase-editor").replaceChildren();
+  clear($("phase-editor"));
   editing.phases.forEach(phaseRow);
   $("delete-program").hidden = isNew;
   $("editor").showModal();
@@ -917,7 +928,7 @@ $("delete-program").onclick = function () {
   programs = programs.filter(function (p) {
     return p.id !== editing.id;
   });
-  if (!programs.length) programs = structuredClone(defaults);
+  if (!programs.length) programs = copy(defaults);
   selected = programs[0].id;
   save();
   renderPrograms();
@@ -934,6 +945,11 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-work
 renderPrograms();
 setInterval(tick, 1000);
 
+} catch (error) {
+  var box = document.getElementById("script-error");
+  box.textContent = "App-Startfehler: " + (error && error.name || "Fehler") + ": " + (error && error.message || error);
+  box.hidden = false;
+}
 </script>
 </body>
 </html>
