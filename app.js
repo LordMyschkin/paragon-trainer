@@ -39,7 +39,7 @@ function renderPrograms(){
 }
 function renderControls(){
   const connected=!!server?.connected;
-  $("connect").disabled=connected||!navigator.bluetooth;
+  $("connect").disabled=connected;
   $("disconnect").disabled=!connected||!!active;
   $("speed").textContent=format(reading.speed);
   $("incline").textContent=format(reading.incline);
@@ -86,10 +86,10 @@ function command(bytes){
 async function optionalRead(service,id){try{return await(await service.getCharacteristic(id)).readValue();}catch{return null;}}
 async function connect(){
   message("");
-  if(!navigator.bluetooth){message("Dieser Browser bietet kein Web Bluetooth. Bitte die Seite in Bluefy öffnen.");return;}
+  if(!navigator.bluetooth){status("Web Bluetooth hier nicht verfügbar.");message("Bitte die HTTPS-Seite direkt in Bluefy öffnen und den Bluetooth-Zugriff für Bluefy erlauben.");return;}
   try{
     status("Suche Laufband …");
-    device=await navigator.bluetooth.requestDevice({filters:[{services:[UUID.service]}]});
+    device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[UUID.service]});
     device.addEventListener("gattserverdisconnected",disconnected);
     server=await device.gatt.connect();
     const service=await server.getPrimaryService(UUID.service);
