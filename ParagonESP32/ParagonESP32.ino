@@ -14,6 +14,7 @@
 
 // Vor dem Flashen ein eigenes WLAN-Passwort mit mindestens 8 Zeichen setzen.
 static const char* AP_SSID = "ParagonTrainer";
+static const uint8_t BLE_LED_PIN = 2; // Blaue LED des ESP32 DevKit V1
 static const char* WIFI_EXT_SSID = "rothnet_ext";
 static const char* WIFI_MAIN_SSID = "rothnet";
 static const uint16_t FTMS = 0x1826, FEATURE = 0x2ACC, TREADMILL_DATA = 0x2ACD;
@@ -435,6 +436,8 @@ void setupRoutes() {
 }
 
 void setup() {
+  pinMode(BLE_LED_PIN, OUTPUT);
+  digitalWrite(BLE_LED_PIN, LOW);
   Serial.begin(115200);
   storageReady = prefs.begin("paragon", false);
   if (!storageReady) Serial.println("ESP32-Programmspeicher konnte nicht geöffnet werden.");
@@ -460,6 +463,7 @@ void setup() {
 
 void loop() {
   web.handleClient();
+  digitalWrite(BLE_LED_PIN, connected() ? HIGH : LOW);
   uint32_t now = millis();
   tickWifi(now);
   if (disconnectedFlag) {
