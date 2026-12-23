@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "scripts": {"build": "node build.cjs"},
+  "devDependencies": {
+    "@babel/core": "8.1.9",
+    "@babel/preset-env": "8.1.5"
+  }
+}
