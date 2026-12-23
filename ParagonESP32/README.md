@@ -21,6 +21,8 @@ Nach dem Start verbindet sich der ESP32 zuerst mit `rothnet_ext`. Wenn das binne
 
 Tempo, Steigung und Strecke auf der Webseite stammen aus den FTMS-Daten des Laufbands. Die Trainingszeit wird ebenfalls vom Band übernommen, sofern es das optionale FTMS-Feld „Elapsed Time“ sendet; andernfalls zeigt die Seite dafür „—“ an. Die Strecke bleibt bei fehlenden Daten ebenfalls leer.
 
+Auf dem ESP32 DevKit V1 leuchtet die blaue LED an GPIO 2 bei bestehender Bluetooth-Verbindung zum Laufband. Die rote LED auf diesem Board zeigt fest verdrahtet die Stromversorgung an und kann daher nicht als WLAN-Statusanzeige verwendet werden. Die WLAN-Verbindung ist auf der Webseite zu sehen.
+
 Bei Bluetooth-Abbruch oder ausbleibenden Laufbanddaten wird der Ablauf beendet. Wenn die Webseite zehn Sekunden lang keine Statusabfrage mehr sendet, versucht der ESP32 einen FTMS-Stopp. Ein Bluetooth-Stopp kann bei Funk- oder Gerätefehlern scheitern: Stopptaste und Sicherheitsschlüssel am Band bleiben deshalb die verlässliche Abschaltung. Nach Änderungen an Tempo oder Startlogik sollte der erste Bewegungsversuch ohne Person auf dem Band und mit griffbereitem Sicherheitsschlüssel erfolgen.
 
 ## Technische Grenzen
