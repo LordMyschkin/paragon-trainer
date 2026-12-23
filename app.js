@@ -85,11 +85,14 @@ function command(bytes){
 }
 async function optionalRead(service,id){try{return await(await service.getCharacteristic(id)).readValue();}catch{return null;}}
 async function connect(){
+  $("diagnostic").textContent="App-Code: Klick angekommen.";
   message("");
   if(!navigator.bluetooth){status("Web Bluetooth hier nicht verfügbar.");message("Bitte die HTTPS-Seite direkt in Bluefy öffnen und den Bluetooth-Zugriff für Bluefy erlauben.");return;}
   try{
     status("Suche Laufband …");
+    $("diagnostic").textContent="App-Code: Geräteauswahl angefordert.";
     device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[UUID.service]});
+    $("diagnostic").textContent="App-Code: Gerät ausgewählt: "+(device.name||"ohne Namen");
     device.addEventListener("gattserverdisconnected",disconnected);
     server=await device.gatt.connect();
     const service=await server.getPrimaryService(UUID.service);
@@ -109,7 +112,7 @@ async function connect(){
       await command([0]); hasControl=true;
     }catch(e){control=null;message(`FTMS-Steuerung nicht verfügbar: ${e.message}`);}
     status(`Verbunden: ${device.name||"FTMS-Laufband"}`);
-  }catch(e){status("Nicht verbunden");if(e.name!=="NotFoundError")message(`Verbindung fehlgeschlagen: ${e.message}`);}
+  }catch(e){status("Nicht verbunden");$("diagnostic").textContent="App-Code: "+e.name+": "+e.message;if(e.name!=="NotFoundError")message(`Verbindung fehlgeschlagen: ${e.message}`);}
   renderControls();
 }
 function disconnected(){
@@ -182,7 +185,7 @@ function saveEditor(event){
   const i=programs.findIndex(x=>x.id===p.id);if(i<0)programs.push(p);else programs[i]=p;
   selected=p.id;save();renderPrograms();$("editor").close();message("");
 }
-$("connect").onclick=connect;$("disconnect").onclick=disconnect;$("start").onclick=start;$("stop").onclick=()=>void stop();
+$("connect").addEventListener("click",connect);$("disconnect").onclick=disconnect;$("start").onclick=start;$("stop").onclick=()=>void stop();
 $("program").onchange=e=>{selected=e.target.value;renderPrograms();};
 $("edit").onclick=()=>openEditor(false);$("new").onclick=()=>openEditor(true);
 $("add-phase").onclick=()=>phaseRow({kind:"time",amount:10,speed:5,incline:0});
