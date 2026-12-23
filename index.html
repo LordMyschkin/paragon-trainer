@@ -8,7 +8,7 @@
   <title>Paragon Trainer</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
-  <script src="app.js" defer></script>
+  <script src="app.js?v=4" defer></script>
 </head>
 <body>
   <main>
@@ -18,7 +18,7 @@
       <p id="status">Bereit zur Verbindung</p>
       <div class="actions"><button id="connect">Laufband verbinden</button><button id="disconnect" class="secondary" disabled>Trennen</button></div>
       <p id="capabilities" class="muted">Steuerfunktionen werden nach der Verbindung geprüft.</p>
-      <p class="muted">Version 3 · Bluetooth-Diagnose</p>
+      <p class="muted">Version 4 · Skript-Diagnose</p>
       <p id="diagnostic" class="muted">JavaScript noch nicht gestartet.</p>
     </section>
     <section class="metrics" aria-label="Laufbanddaten">
@@ -60,10 +60,17 @@
         try { return typeof navigator.bluetooth; }
         catch (error) { return 'Fehler: ' + error.message; }
       }
+      function scriptState() {
+        return ' · App: ' + (typeof document.getElementById('connect').onclick) +
+          ' · Programme: ' + document.getElementById('program').options.length;
+      }
       line.textContent = 'JavaScript aktiv · navigator.bluetooth: ' + bluetoothState();
+      document.addEventListener('DOMContentLoaded', function () {
+        line.textContent = 'JavaScript aktiv · navigator.bluetooth: ' + bluetoothState() + scriptState();
+      });
       document.getElementById('connect').addEventListener('click', function () {
         clicks += 1;
-        line.textContent = 'Tippen erkannt (' + clicks + ') · navigator.bluetooth: ' + bluetoothState();
+        line.textContent = 'Tippen erkannt (' + clicks + ') · navigator.bluetooth: ' + bluetoothState() + scriptState();
       });
       window.addEventListener('error', function (event) {
         line.textContent = 'JavaScript-Fehler: ' + event.message;
