@@ -15,6 +15,7 @@
 // Vor dem Flashen ein eigenes WLAN-Passwort mit mindestens 8 Zeichen setzen.
 static const char* AP_SSID = "ParagonTrainer";
 static const uint8_t BLE_LED_PIN = 2; // Blaue LED des ESP32 DevKit V1
+static const uint32_t WARMUP_METERS = 50;
 static const char* WIFI_EXT_SSID = "rothnet_ext";
 static const char* WIFI_MAIN_SSID = "rothnet";
 static const uint16_t FTMS = 0x1826, FEATURE = 0x2ACC, TREADMILL_DATA = 0x2ACD;
@@ -45,8 +46,10 @@ float speedMin = 0.8f, speedMax = 20.0f, inclineMin = 0, inclineMax = 15;
 String detail, errorText;
 uint32_t lastPageAt = 0, scanStartedAt = 0, countdownUntil = 0, motionUntil = 0;
 uint32_t phaseStartedAt = 0, phaseDistance = 0, nextRampAt = 0;
+uint32_t warmupDistance = 0, programStartDistance = 0, warmupSettleAt = 0;
 uint32_t lastMotionAt = 0;
-float rampSpeed = 0;
+float rampSpeed = 0, warmupStartSpeed = 0;
+bool haveProgramStart = false;
 bool stopWanted = false, stopAfterError = false, commandPending = false;
 uint8_t commandOp = 0;
 uint32_t commandDeadline = 0;
@@ -56,7 +59,7 @@ Step steps[16];
 uint8_t stepCount = 0, stepIndex = 0;
 
 enum Mode { IDLE, SEARCHING, CONNECTING, ACQUIRING, READY, COUNTDOWN,
-            LOW_SPEED, STARTING, WAIT_MOTION, SET_INCLINE, RAMPING,
+            LOW_SPEED, STARTING, WAIT_MOTION, SET_INCLINE, WARMUP_RAMP, RAMPING,
             RUNNING, STOPPING, FAULT };
 Mode mode = IDLE;
 
@@ -167,8 +170,9 @@ bool issue(const uint8_t* bytes, size_t length) {
 }
 
 bool issueSpeed(float kmh) {
-  // Paragon X deutet den FTMS-Steuerwert als mph, meldet das Ist-Tempo aber in km/h.
-  uint16_t v = uint16_t(lroundf(kmh / 1.609344f * 100));
+  // Paragon X deutet FTMS-Tempo als mph und schneidet auf 0,1 mph ab.
+  // Vorher z.B. 5,59 -> 5,5 mph -> 8,8 statt 9,0 km/h.
+  uint16_t v = uint16_t(lroundf(kmh / 1.6f * 10)) * 10;
   uint8_t p[] = {2, uint8_t(v), uint8_t(v >> 8)};
   return issue(p, sizeof(p));
 }
@@ -207,8 +211,11 @@ void commandSucceeded() {
     return;
   }
   if (mode == STARTING) { mode = WAIT_MOTION; motionUntil = millis() + 10000; return; }
-  if (mode == SET_INCLINE) { mode = RAMPING; rampSpeed = max(speedMin, float(actualSpeed)); nextRampAt = millis(); return; }
-  if (mode == RAMPING) { nextRampAt = millis() + 1500; return; }
+  if (mode == SET_INCLINE) {
+    mode = stepIndex == 0 ? WARMUP_RAMP : RAMPING;
+    rampSpeed = max(speedMin, float(actualSpeed)); nextRampAt = millis(); return;
+  }
+  if (mode == WARMUP_RAMP || mode == RAMPING) { nextRampAt = millis() + 1500; return; }
   if (mode == STOPPING) { finishStop(); return; }
 }
 
@@ -320,13 +327,16 @@ const char* modeName() {
     case SEARCHING: return "Suche"; case CONNECTING: return "Verbinde";
     case ACQUIRING: return "Steuerung anfordern"; case READY: return "Bereit";
     case COUNTDOWN: return "Countdown"; case LOW_SPEED: case STARTING: case WAIT_MOTION: return "Starte";
-    case SET_INCLINE: case RAMPING: return "Stelle Tempo ein"; case RUNNING: return "Läuft";
+    case SET_INCLINE: case RAMPING: return "Stelle Tempo ein";
+    case WARMUP_RAMP: return "Einlaufen"; case RUNNING: return "Läuft";
     case STOPPING: return "Stoppe"; case FAULT: return "Fehler"; default: return "Nicht verbunden";
   }
 }
 
 String remainingText() {
   if (mode == COUNTDOWN) return String(max(1L, long((int32_t(countdownUntil - millis()) + 999) / 1000)));
+  if (mode == WARMUP_RAMP && haveDistance && actualDistance >= warmupDistance)
+    return String(max(0L, long(WARMUP_METERS) - long(actualDistance - warmupDistance))) + " m Einlaufen";
   if (mode != RUNNING || stepIndex >= stepCount) return "";
   Step& s = steps[stepIndex];
   if (s.kind == 'd') {
@@ -341,7 +351,8 @@ void sendStatus() {
   lastPageAt = millis();
   bool fresh = connected() && lastDataAt && millis() - lastDataAt < 5000;
   bool ready = mode == READY && hasControl && speedSupported && inclineSupported && fresh;
-  String training = running() ? (String("Abschnitt ") + String(stepIndex + 1) + "/" + String(stepCount)) : "";
+  String training = mode == WARMUP_RAMP ? "Einlaufen · Tempo steigt über 50 m" :
+    (running() ? (String("Abschnitt ") + String(stepIndex + 1) + "/" + String(stepCount)) : "");
   String s = "{";
   s += "\"state\":" + jsonQuote(modeName());
   s += ",\"detail\":" + jsonQuote(detail);
@@ -358,6 +369,8 @@ void sendStatus() {
   s += ",\"speed\":" + String(float(actualSpeed), 2);
   s += ",\"incline\":" + String(float(actualIncline), 1);
   s += ",\"distance\":" + (fresh && haveDistance ? String(uint32_t(actualDistance)) : "null");
+  s += ",\"programDistance\":" + (fresh && haveProgramStart && haveDistance && actualDistance >= programStartDistance ?
+    String(uint32_t(actualDistance - programStartDistance)) : "null");
   s += ",\"elapsedSeconds\":" + (fresh && haveElapsedTime ? String(uint32_t(actualElapsedSeconds)) : "null");
   s += "}";
   web.send(200, "application/json; charset=utf-8", s);
@@ -404,6 +417,7 @@ void setupRoutes() {
     intentionalDisconnect = false;
     found = nullptr; scanEnded = false; errorText = ""; detail = "Suche nach Paragon X …";
     speedSupported = inclineSupported = hasControl = false; haveDistance = haveElapsedTime = false;
+    haveProgramStart = false; warmupSettleAt = 0;
     lastDataAt = 0; actualSpeed = actualIncline = 0; actualDistance = actualElapsedSeconds = 0;
     mode = SEARCHING; scanStartedAt = millis();
     NimBLEDevice::getScan()->clearResults();
@@ -425,8 +439,10 @@ void setupRoutes() {
     if (!parseProgram(web.arg("plain"), why, parsed, count, true)) { web.send(400, "text/plain", why); return; }
     memcpy(steps, parsed, count * sizeof(Step)); stepCount = count; stepIndex = 0;
     for (uint8_t i = 0; i < stepCount; ++i) if (steps[i].kind == 'd' && !haveDistance) { web.send(409, "text/plain", "Laufband meldet keine Distanzdaten."); return; }
+    if (!haveDistance) { web.send(409, "text/plain", "Für das 50-m-Einlaufen fehlen Distanzdaten vom Laufband."); return; }
     if (actualSpeed > 0.1f) { web.send(409, "text/plain", "Band bewegt sich bereits. Zuerst stoppen."); return; }
     errorText = ""; detail = "Band startet in drei Sekunden."; stopWanted = stopAfterError = false;
+    haveProgramStart = false; warmupSettleAt = 0;
     countdownUntil = millis() + 3000; mode = COUNTDOWN;
     web.send(202, "text/plain", "Start vorbereitet.");
   });
@@ -498,8 +514,31 @@ void loop() {
     if (launchSpeed > speedMax || !issueSpeed(launchSpeed)) requestStop("Startgeschwindigkeit konnte nicht gesetzt werden.");
   }
   if (mode == WAIT_MOTION) {
-    if (actualSpeed > 0.1f) beginPhase();
+    if (actualSpeed > 0.1f) {
+      if (!haveDistance) requestStop("Für das Einlaufen fehlen Distanzdaten.");
+      else { warmupDistance = actualDistance; warmupStartSpeed = max(speedMin, float(actualSpeed)); beginPhase(); }
+    }
     else if (elapsed(now, motionUntil)) requestStop("Band meldet nach FTMS-Start keine Bewegung.");
+  }
+  if (mode == WARMUP_RAMP && !commandPending && elapsed(now, nextRampAt)) {
+    if (!haveDistance || actualDistance < warmupDistance) requestStop("Distanzdaten beim Einlaufen fehlen oder wurden zurückgesetzt.");
+    else {
+      float progress = min(1.0f, (actualDistance - warmupDistance) / float(WARMUP_METERS));
+      float target = steps[0].speed;
+      float desired = warmupStartSpeed + (target - warmupStartSpeed) * progress;
+      if (progress >= 1.0f && fabsf(target - rampSpeed) <= 0.05f) {
+        if (!warmupSettleAt) warmupSettleAt = now;
+        if (fabsf(target - float(actualSpeed)) <= 0.15f) {
+          mode = RUNNING; phaseStartedAt = now; phaseDistance = actualDistance;
+          programStartDistance = actualDistance; haveProgramStart = true;
+          detail = "Einlaufen beendet; Programm läuft.";
+        } else if (now - warmupSettleAt > 15000)
+          requestStop("Zieltempo nach dem Einlaufen nicht erreicht. Band direkt prüfen.");
+      } else if (fabsf(desired - rampSpeed) >= 0.45f || (progress >= 1.0f && fabsf(target - rampSpeed) > 0.05f)) {
+        rampSpeed += constrain(desired - rampSpeed, -0.5f, 0.5f);
+        if (!issueSpeed(rampSpeed)) requestStop("Tempo beim Einlaufen konnte nicht gesetzt werden.");
+      }
+    }
   }
   if (mode == RAMPING && !commandPending && elapsed(now, nextRampAt)) {
     float target = steps[stepIndex].speed;
@@ -511,7 +550,8 @@ void loop() {
     }
   }
   if (actualSpeed > 0.1f) lastMotionAt = now;
-  if (mode == RAMPING && lastMotionAt && now - lastMotionAt > 2500) requestStop("Band steht während der Tempoänderung. Bitte direkt prüfen.");
+  if ((mode == WARMUP_RAMP || mode == RAMPING) && lastMotionAt && now - lastMotionAt > 2500)
+    requestStop("Band steht während der Tempoänderung. Bitte direkt prüfen.");
   if (mode == RUNNING) {
     Step& s = steps[stepIndex];
     bool done = s.kind == 'd' ? (haveDistance && actualDistance >= phaseDistance &&
