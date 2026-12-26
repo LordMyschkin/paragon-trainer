@@ -47,9 +47,11 @@ String detail, errorText;
 uint32_t lastPageAt = 0, scanStartedAt = 0, countdownUntil = 0, motionUntil = 0;
 uint32_t phaseStartedAt = 0, phaseDistance = 0, nextRampAt = 0;
 uint32_t warmupDistance = 0, programStartDistance = 0, warmupSettleAt = 0;
+uint32_t programStartElapsedSeconds = 0, frozenProgramDistance = 0, frozenProgramSeconds = 0;
 uint32_t lastMotionAt = 0;
 float rampSpeed = 0, warmupStartSpeed = 0;
-bool haveProgramStart = false;
+bool haveProgramStart = false, haveProgramStartElapsed = false;
+bool programStatsFrozen = false, frozenDistanceValid = false, frozenTimeValid = false;
 bool stopWanted = false, stopAfterError = false, commandPending = false;
 uint8_t commandOp = 0;
 uint32_t commandDeadline = 0;
@@ -182,14 +184,25 @@ bool issueIncline(float percent) {
   return issue(p, sizeof(p));
 }
 
+void freezeProgramStats() {
+  if (!haveProgramStart || programStatsFrozen) return;
+  frozenDistanceValid = haveDistance && actualDistance >= programStartDistance;
+  if (frozenDistanceValid) frozenProgramDistance = actualDistance - programStartDistance;
+  frozenTimeValid = haveProgramStartElapsed && haveElapsedTime && actualElapsedSeconds >= programStartElapsedSeconds;
+  if (frozenTimeValid) frozenProgramSeconds = actualElapsedSeconds - programStartElapsedSeconds;
+  programStatsFrozen = true;
+}
+
 void requestStop(const String& reason = "") {
   if (mode == COUNTDOWN) { mode = READY; detail = "Start abgebrochen."; return; }
+  freezeProgramStats();
   if (!reason.isEmpty()) { errorText = reason; stopAfterError = true; }
   if (!connected()) { mode = FAULT; detail = "Bluetooth getrennt. Band direkt prüfen und stoppen."; return; }
   stopWanted = true;
 }
 
 void finishStop() {
+  freezeProgramStats();
   stopWanted = false; hasControl = connected();
   mode = stopAfterError ? FAULT : READY;
   detail = "Stopp bestätigt; Laufband prüfen.";
@@ -369,9 +382,12 @@ void sendStatus() {
   s += ",\"speed\":" + String(float(actualSpeed), 2);
   s += ",\"incline\":" + String(float(actualIncline), 1);
   s += ",\"distance\":" + (fresh && haveDistance ? String(uint32_t(actualDistance)) : "null");
-  s += ",\"programDistance\":" + (fresh && haveProgramStart && haveDistance && actualDistance >= programStartDistance ?
-    String(uint32_t(actualDistance - programStartDistance)) : "null");
-  s += ",\"elapsedSeconds\":" + (fresh && haveElapsedTime ? String(uint32_t(actualElapsedSeconds)) : "null");
+  s += ",\"programDistance\":" + (programStatsFrozen ? (frozenDistanceValid ? String(frozenProgramDistance) : "null") :
+    (running() && !haveProgramStart ? "0" : (fresh && haveProgramStart && haveDistance && actualDistance >= programStartDistance ?
+    String(uint32_t(actualDistance - programStartDistance)) : "null")));
+  s += ",\"elapsedSeconds\":" + (programStatsFrozen ? (frozenTimeValid ? String(frozenProgramSeconds) : "null") :
+    (running() && !haveProgramStart ? "0" : (fresh && haveProgramStartElapsed && haveElapsedTime && actualElapsedSeconds >= programStartElapsedSeconds ?
+    String(uint32_t(actualElapsedSeconds - programStartElapsedSeconds)) : "null")));
   s += "}";
   web.send(200, "application/json; charset=utf-8", s);
 }
@@ -417,7 +433,8 @@ void setupRoutes() {
     intentionalDisconnect = false;
     found = nullptr; scanEnded = false; errorText = ""; detail = "Suche nach Paragon X …";
     speedSupported = inclineSupported = hasControl = false; haveDistance = haveElapsedTime = false;
-    haveProgramStart = false; warmupSettleAt = 0;
+    haveProgramStart = haveProgramStartElapsed = programStatsFrozen = false;
+    frozenDistanceValid = frozenTimeValid = false; warmupSettleAt = 0;
     lastDataAt = 0; actualSpeed = actualIncline = 0; actualDistance = actualElapsedSeconds = 0;
     mode = SEARCHING; scanStartedAt = millis();
     NimBLEDevice::getScan()->clearResults();
@@ -442,7 +459,8 @@ void setupRoutes() {
     if (!haveDistance) { web.send(409, "text/plain", "Für das 50-m-Einlaufen fehlen Distanzdaten vom Laufband."); return; }
     if (actualSpeed > 0.1f) { web.send(409, "text/plain", "Band bewegt sich bereits. Zuerst stoppen."); return; }
     errorText = ""; detail = "Band startet in drei Sekunden."; stopWanted = stopAfterError = false;
-    haveProgramStart = false; warmupSettleAt = 0;
+    haveProgramStart = haveProgramStartElapsed = programStatsFrozen = false;
+    frozenDistanceValid = frozenTimeValid = false; warmupSettleAt = 0;
     countdownUntil = millis() + 3000; mode = COUNTDOWN;
     web.send(202, "text/plain", "Start vorbereitet.");
   });
@@ -483,6 +501,7 @@ void loop() {
   uint32_t now = millis();
   tickWifi(now);
   if (disconnectedFlag) {
+    freezeProgramStats();
     disconnectedFlag = false; commandPending = false; hasControl = false; control = nullptr;
     mode = FAULT; errorText = "Bluetooth-Verbindung unterbrochen. Band direkt stoppen und prüfen.";
   }
@@ -531,6 +550,8 @@ void loop() {
         if (fabsf(target - float(actualSpeed)) <= 0.15f) {
           mode = RUNNING; phaseStartedAt = now; phaseDistance = actualDistance;
           programStartDistance = actualDistance; haveProgramStart = true;
+          haveProgramStartElapsed = haveElapsedTime;
+          if (haveProgramStartElapsed) programStartElapsedSeconds = actualElapsedSeconds;
           detail = "Einlaufen beendet; Programm läuft.";
         } else if (now - warmupSettleAt > 15000)
           requestStop("Zieltempo nach dem Einlaufen nicht erreicht. Band direkt prüfen.");
@@ -557,7 +578,7 @@ void loop() {
     bool done = s.kind == 'd' ? (haveDistance && actualDistance >= phaseDistance &&
       actualDistance - phaseDistance >= uint32_t(s.amount * 1000)) : now - phaseStartedAt >= uint32_t(s.amount * 60000);
     if (s.kind == 'd' && (!haveDistance || actualDistance < phaseDistance)) requestStop("Distanzdaten fehlen oder wurden zurückgesetzt.");
-    else if (actualSpeed <= 0.1f) { mode = READY; detail = "Band wurde direkt gestoppt."; }
+    else if (actualSpeed <= 0.1f) { freezeProgramStats(); mode = READY; detail = "Band wurde direkt gestoppt."; }
     else if (done) { if (++stepIndex >= stepCount) requestStop(); else beginPhase(); }
   }
   delay(5);
